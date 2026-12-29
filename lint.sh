@@ -375,7 +375,8 @@ hookfail() { echo "FAIL init hook: $1" >&2; exit 1; }
 [ -z "$(env -i HOME="$CT_HOME" PATH=/usr/bin:/bin "$(command -v bash)" -c '. "$HOME/.bashrc"; printf %s "$DEVBOX_HOOK"')" ] \
   || hookfail "non-interactive bash runs it"
 if command -v zsh >/dev/null; then
-  hookzsh() { env -i HOME="$CT_HOME" ZDOTDIR="$CT_HOME" PATH=/usr/bin:/bin "$(command -v zsh)" -ic "$1" </dev/null 2>&1; }
+  # stderr stays out: Ubuntu's /etc/zsh/zshrc runs compinit, which complains on runners with group-writable fpath directories.
+  hookzsh() { env -i HOME="$CT_HOME" ZDOTDIR="$CT_HOME" PATH=/usr/bin:/bin "$(command -v zsh)" -ic "$1" </dev/null 2>/dev/null; }
   [ "$(hookzsh 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive zsh: $(hookzsh 'printf %s "$DEVBOX_HOOK"')"
   [ -z "$(dropzsh 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive zsh runs it"
 fi
