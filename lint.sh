@@ -1296,10 +1296,15 @@ want_repos() { # DIR PATH...
   [ "$(trepos "$d")" = "$w" ] || { echo "FAIL repos: teams/$d/repos is '$(trepos "$d")', wanted '$w'" >&2; exit 1; }
 }
 want_repos ov/devstack dev/dev-stack
+[ "$(trepos ariadne/devstack)" = "git@github.com:modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib " ] || { echo "FAIL repos: ariadne/devstack must clone QwikiContrib to ~/qwiki-repos/QwikiContrib" >&2; exit 1; }
 for d in ov/devstack ov/core-frontend im/backend im/frontend ariadne/devstack; do
   [ -f "teams/$d/README.md" ] || { echo "FAIL repos: teams/$d/README.md missing" >&2; exit 1; }
 done
 ! grep -rqi orgavision1 teams/ || { echo "FAIL repos: teams/ mentions orgavision1" >&2; exit 1; }
+# R2: the ariadne-devstack plugin lists the cluster tools, k3d on Linux only
+jq -e '.packages as $p | ["kubectl@latest","kubernetes-helm@latest","kubie@latest","sops@latest","yq-go@latest"] | all(. as $k | $p | has($k)) and ($p | has("k3d@latest")) and ($p["k3d@latest"].platforms == ["x86_64-linux","aarch64-linux"])' teams/ariadne/devstack/plugin.json >/dev/null || { echo "FAIL repos: ariadne/devstack plugin.json lacks the cluster tools" >&2; exit 1; }
+# R3: REPOS_DIRECTORY drop-ins default to ~/qwiki-repos and keep a personal value
+grep -q 'REPOS_DIRECTORY' teams/ariadne/devstack/home/dot_config/shell/conf.d/ariadne-devstack.sh && grep -q 'REPOS_DIRECTORY' teams/ariadne/devstack/home/dot_config/fish/conf.d/ariadne-devstack.fish || { echo "FAIL repos: REPOS_DIRECTORY drop-ins missing" >&2; exit 1; }
 
 echo "== docs =="
 docfail() { echo "FAIL docs: $*" >&2; exit 1; }
