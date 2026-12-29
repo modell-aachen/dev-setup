@@ -72,6 +72,17 @@ for s in 'firstname = "First name"' 'lastname = "Last name"'; do
   has -F "$s" <<<"$ND" || { echo "FAIL name defaults: USER=root lacks $s" >&2; exit 1; }
 done
 
+echo "== onepassword command on Linux =="
+# Linux reads secrets with the apt op (app integration); the Devbox op on PATH cannot.
+for os in linux darwin; do
+  OPC="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$SRC" --override-data "{\"chezmoi\":{\"os\":\"$os\"}}" < home/.chezmoi.toml.tmpl)"
+  if [ "$os" = linux ]; then
+    has -Fx '[onepassword]' <<<"$OPC" && has -Fx '    command = "/usr/bin/op"' <<<"$OPC" || { echo "FAIL onepassword: linux lacks /usr/bin/op" >&2; exit 1; }
+  else
+    ! grep -q 'onepassword\|/usr/bin/op' <<<"$OPC" || { echo "FAIL onepassword: darwin renders onepassword" >&2; exit 1; }
+  fi
+done
+
 echo "== teams: closure and prompt =="
 mkteams <<'EOF'
 teams:
@@ -115,7 +126,11 @@ TR="$TR0"
 PROMPTS=(--promptString "First name=Max" --promptString "Last name=Muster" --promptString "Email address=max.muster@ariadne.io")
 S1="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$TR" "${PROMPTS[@]}" --promptMultichoice "Teams=beta/base" < home/.chezmoi.toml.tmpl)"
 has -F 'teams = ["beta","base"]' <<<"$S1" || { echo "FAIL teams prompt S1: $S1" >&2; exit 1; }
-S2="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$PWD" "${PROMPTS[@]}" < home/.chezmoi.toml.tmpl)"
+# S2 needs an empty mapping: the real teams.yaml has teams now
+TRS="$TR"
+mkteams <<<'teams: {}'
+S2="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$TR" "${PROMPTS[@]}" < home/.chezmoi.toml.tmpl)"
+TR="$TRS"
 has -F 'teams = []' <<<"$S2" || { echo "FAIL teams prompt S2: $S2" >&2; exit 1; }
 ! has -x '.*Teams.*' <<<"$S2" || { echo "FAIL teams prompt S2: prompt text in output" >&2; exit 1; }
 S3H="$(mktemp -d "$TRB/home.XXXXXX")"
@@ -137,6 +152,41 @@ S4C="$TRB/s4.toml"
 sed 's/\["gone","base"\]/["beta","gone"]/' "$S3H/.config/chezmoi/chezmoi.toml" > "$S4C"
 S4="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --config "$S4C" --source "$TR" "${PROMPTS[@]}" < home/.chezmoi.toml.tmpl)"
 has -F 'teams = ["beta"]' <<<"$S4" || { echo "FAIL teams prompt S4: default is not the known picks: $S4" >&2; exit 1; }
+# H1 to H5: hidden teams are not offered, are dropped from picks, and come in through requires.
+TRH="$TR"
+mkteams <<'EOF4'
+teams:
+  vis: {dir: vis, requires: [hid]}
+  hid: {dir: hid, hidden: true}
+EOF4
+HERR="$TRB/h1.err"
+if HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$TR" "${PROMPTS[@]}" --promptMultichoice "Teams=hid" < home/.chezmoi.toml.tmpl >/dev/null 2>"$HERR"; then
+  echo "FAIL teams prompt H1: hidden team accepted as a choice" >&2; exit 1
+fi
+has -F 'hid: invalid choice' < "$HERR" || { echo "FAIL teams prompt H1: $(cat "$HERR")" >&2; exit 1; }
+H2="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$TR" "${PROMPTS[@]}" --promptMultichoice "Teams=vis" < home/.chezmoi.toml.tmpl)"
+has -F 'teams = ["vis"]' <<<"$H2" || { echo "FAIL teams prompt H2: $H2" >&2; exit 1; }
+chk "$(closure "$TR" '["vis"]')" '[.teams[].id]==["hid","vis"]' H3
+H4C="$TRB/h4.toml"
+sed 's/\["gone","base"\]/["hid","vis"]/' "$S3H/.config/chezmoi/chezmoi.toml" > "$H4C"
+H4="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --config "$H4C" --source "$TR" "${PROMPTS[@]}" < home/.chezmoi.toml.tmpl)"
+has -F 'teams = ["vis"]' <<<"$H4" || { echo "FAIL teams prompt H4: $H4" >&2; exit 1; }
+mkteams <<'EOF5'
+teams:
+  hid: {dir: hid, hidden: true}
+EOF5
+H5="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$TR" "${PROMPTS[@]}" < home/.chezmoi.toml.tmpl)"
+has -F 'teams = []' <<<"$H5" || { echo "FAIL teams prompt H5: $H5" >&2; exit 1; }
+TR="$TRH"
+# T1, T2: the real mapping of the 7 teams
+chk "$(closure "$PWD" '["im-backend"]')" '[.teams[].id]==["ariadne-devstack","ov-devstack","ov-nexus","im-backend"]' T1
+TERR="$TRB/t2.err"
+if HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$PWD" "${PROMPTS[@]}" --promptMultichoice "Teams=ov-nexus" < home/.chezmoi.toml.tmpl >/dev/null 2>"$TERR"; then
+  echo "FAIL teams T2: hidden ov-nexus accepted" >&2; exit 1
+fi
+has -F 'invalid choice' < "$TERR" || { echo "FAIL teams T2: $(cat "$TERR")" >&2; exit 1; }
+T2="$(HOME="$CPT/nohome" "$CHEZMOI" execute-template --init --source "$PWD" "${PROMPTS[@]}" --promptMultichoice "Teams=im-backend/im-frontend/ov-core-backend/ov-core-frontend" < home/.chezmoi.toml.tmpl)"
+has -F 'teams = ["im-backend","im-frontend","ov-core-backend","ov-core-frontend"]' <<<"$T2" || { echo "FAIL teams T2: $T2" >&2; exit 1; }
 # M1: mkteams survives a tracked file that is deleted in the working tree
 MK="$(mktemp -d "$TRB/repo.XXXXXX")"
 git -C "$MK" init -q && echo a > "$MK/a" && echo b > "$MK/b" && git -C "$MK" add . && git -C "$MK" -c user.name=t -c user.email=t@t commit -qm x && rm "$MK/b"
@@ -716,8 +766,44 @@ has -x 'NOTE: unknown team gone skipped (not in teams/teams.yaml).' < "$RT/out" 
 # R4 real repo, no picks: silent no-op
 rtrender "$PWD" '[]' r4
 [ "$(rtrun r4 mac "$RT/h4")" = 0 ] && [ ! -s "$RT_LOG" ] && [ ! -s "$RT/out" ] && [ ! -s "$RT/err" ] || rtfail "R4 not silent"
+# R6 the script puts the Devbox and ~/.local/bin dirs on PATH before the team loop
+grep -qxF 'export PATH="$HOME/.local/bin:$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:$PATH"' "$RT/r1.sh" || rtfail "R6 PATH export"
 # R5 Linux: chezmoi yes, brew no
 [ "$(rtrun r1 linux "$RT/h5")" = 0 ] && grep -q '^chezmoi' "$RT_LOG" && ! grep -q '^brew' "$RT_LOG" || rtfail "R5 linux"
+# clone step: stub git logs its args and GIT_TERMINAL_PROMPT, creates the target, fails on "fail" URLs
+printf '#!/bin/sh\nfor a; do last="$a"; done\necho "git $* GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT" >> "$RT_LOG"\ncase "$*" in *fail*) exit 1;; esac\nmkdir -p "$last"\n' > "$RT/mac/git"
+cp "$RT/mac/git" "$RT/linux/git"; chmod +x "$RT/mac/git" "$RT/linux/git"
+# rthome NAME: test HOME with the clone-target helper
+rthome() { mkdir -p "$RT/$1/.local/bin"; install -m 755 home/dot_local/bin/executable_orgavision-clone-target "$RT/$1/.local/bin/orgavision-clone-target"; }
+printf '%s\n' '# comment' '' 'git@gitlab.com:orgavision/x/a.git' 'https://github.com/modell-aachen/Q.git ~/q/Q' > "$TR/teams/grp/beta/repos"
+rthome hc1
+[ "$(rtrun r1 mac "$RT/hc1")" = 0 ] || rtfail "C1 exit: $(cat "$RT/err")"
+grep -qxF "git clone -- git@gitlab.com:orgavision/x/a.git $RT/hc1/dev/x/a/source GIT_TERMINAL_PROMPT=0" "$RT_LOG" \
+  && grep -qxF "git clone -- https://github.com/modell-aachen/Q.git $RT/hc1/q/Q GIT_TERMINAL_PROMPT=0" "$RT_LOG" || rtfail "C1 clone calls: $(cat "$RT_LOG")"
+# C2 rerun: hash stored, a repo the user deleted stays deleted
+[ -s "$RT/hc1/$RS/team-beta-repos.sha256" ] || rtfail "C1 repos hash missing"
+rm -rf "$RT/hc1/q/Q"
+[ "$(rtrun r1 mac "$RT/hc1")" = 0 ] && ! grep -q '^git' "$RT_LOG" || rtfail "C2 deleted repo recloned: $(cat "$RT_LOG")"
+# C3 existing targets (empty dir, file) are skipped
+rthome hc3; mkdir -p "$RT/hc3/dev/x/a/source" "$RT/hc3/q"; : > "$RT/hc3/q/Q"
+[ "$(rtrun r1 mac "$RT/hc3")" = 0 ] && ! grep -q '^git' "$RT_LOG" || rtfail "C3 existing target cloned: $(cat "$RT_LOG")"
+# C4 failing line: exit 1, no hash, retry clones only the fixed repo
+rthome hc4
+printf '%s\n' 'git@gitlab.com:orgavision/x/a.git' 'git@gitlab.com:orgavision/x/fail-b.git' > "$TR/teams/grp/beta/repos"
+[ "$(rtrun r1 linux "$RT/hc4")" = 1 ] || rtfail "C4 exit"
+has -x 'ERROR: teams failed: beta. Fix them, then run chezmoi apply again.' < "$RT/err" && grep -q 'beta.*git@gitlab.com:orgavision/x/fail-b.git' "$RT/err" || rtfail "C4 stderr: $(cat "$RT/err")"
+[ ! -e "$RT/hc4/$RS/team-beta-repos.sha256" ] || rtfail "C4 hash stored"
+printf '%s\n' 'git@gitlab.com:orgavision/x/a.git' 'git@gitlab.com:orgavision/x/b.git' > "$TR/teams/grp/beta/repos"
+[ "$(rtrun r1 linux "$RT/hc4")" = 0 ] && [ "$(grep -c '^git' "$RT_LOG")" = 1 ] && grep -q "x/b.git $RT/hc4/dev/x/b/source" "$RT_LOG" || rtfail "C4 retry: $(cat "$RT_LOG")"
+# C5 failing https URL hints at gh auth login
+rthome hc5
+echo 'https://github.com/modell-aachen/fail.git ~/f' > "$TR/teams/grp/beta/repos"
+[ "$(rtrun r1 mac "$RT/hc5")" = 1 ] && grep -q 'gh auth login' "$RT/err" || rtfail "C5 gh hint: $(cat "$RT/err")"
+# C6 no default target: the line and the team fail
+rthome hc6
+echo 'git@gitlab.com:' > "$TR/teams/grp/beta/repos"
+[ "$(rtrun r1 mac "$RT/hc6")" = 1 ] && grep -qxF 'beta: no target for git@gitlab.com:' "$RT/err" && ! grep -q '^git' "$RT_LOG" || rtfail "C6 no target: $(cat "$RT/err")"
+rm "$TR/teams/grp/beta/repos"
 echo "run_after_teams OK"
 
 echo "== chezmoi-setup =="
@@ -1031,7 +1117,8 @@ for fp in 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU' 'SHA256:p2QAMXNIC
 done
 
 echo "== teams: CI checks =="
-./check-teams.sh "$PWD" || { echo "FAIL teams K1: real repo" >&2; exit 1; }
+./check-teams.sh "$PWD" 2>"$TRB/k1.err" || { echo "FAIL teams K1: real repo: $(cat "$TRB/k1.err")" >&2; exit 1; }
+[ ! -s "$TRB/k1.err" ] || { echo "FAIL teams K1: stderr not empty: $(cat "$TRB/k1.err")" >&2; exit 1; }
 MAP='teams:
   base:  {dir: base}
   alpha: {dir: grp/alpha, requires: [base]}'
@@ -1044,7 +1131,7 @@ kt() {
   grep -qxF "FAIL teams: $1" "$TRB/kt.err" || { echo "FAIL teams: missing '$1' in: $(cat "$TRB/kt.err")" >&2; exit 1; }
 }
 kt_ok() {
-  mkteams <<<"$MAP"
+  mkteams <<<"${2:-$MAP}"
   mkdir -p "$TR/teams/base/home" "$TR/teams/grp/alpha/home"
   ( cd "$TR" && eval "$1" )
   CHEZMOI="$CHEZMOI" ./check-teams.sh "$TR" || { echo "FAIL teams: unexpected failure for $1" >&2; exit 1; }
@@ -1084,7 +1171,17 @@ fi
 kt 'alpha: .config/shell/conf.d/alpha.sh: bash -n failed' \
   'mkdir -p teams/grp/alpha/home/dot_config/shell/conf.d; echo "if then" > teams/grp/alpha/home/dot_config/shell/conf.d/alpha.sh'
 kt 'alpha: plugin.json needs name and packages' 'echo "{\"name\":\"alpha\"}" > teams/grp/alpha/plugin.json'
+kt_ok 'echo "{\"name\":\"x\",\"packages\":{\"k3d@latest\":{\"platforms\":[\"x86_64-linux\",\"aarch64-linux\"]}}}" > teams/grp/alpha/plugin.json'
+kt 'alpha: plugin.json needs name and packages' 'echo "{\"name\":\"x\",\"packages\":\"k3d\"}" > teams/grp/alpha/plugin.json'
+kt 'alpha: plugin.json may hold only name and packages' 'echo "{\"name\":\"x\",\"version\":\"0.0.1\",\"packages\":[]}" > teams/grp/alpha/plugin.json'
 kt 'devbox: plugin.json needs name and packages' 'echo "{" > devbox/plugin.json'
+# repos files: line grammar "<url> [<target>]"
+kt 'alpha: repos line 1: bad URL http://x/y' 'echo http://x/y > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: target must start with ~/' 'echo "git@gitlab.com:orgavision/a.git /tmp/x" > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: target must start with ~/' 'echo "git@gitlab.com:orgavision/a.git ~/a/../b" > teams/grp/alpha/repos'
+kt 'alpha: repos line 2: duplicate URL git@gitlab.com:orgavision/a.git' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@gitlab.com:orgavision/a.git > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: too many fields' 'echo "git@gitlab.com:orgavision/a.git ~/a b" > teams/grp/alpha/repos'
+kt_ok 'printf "%s\n" "# comment" "" git@gitlab.com:orgavision/a.git "https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib" > teams/grp/alpha/repos'
 kt 'devbox: plugin.json needs name and packages' 'rm devbox/plugin.json'
 # F4 mapping types: a scalar requires fails CI instead of passing silently
 kt 'teams.yaml: alpha: requires must be a list of strings' ':' 'teams:
@@ -1095,6 +1192,21 @@ kt 'teams.yaml: alpha: dir must be a string' ':' 'teams:
 kt 'teams.yaml: alpha must be a mapping' ':' 'teams:
   alpha: base'
 kt 'teams.yaml: teams must be a mapping' ':' 'teams: [base]'
+# hidden: type, and a hidden team needs a visible team above it
+kt 'teams.yaml: alpha: hidden must be true or false' ':' 'teams:
+  alpha: {dir: grp/alpha, hidden: "yes"}'
+kt 'alpha: hidden team is required by no visible team' ':' 'teams:
+  base: {dir: base}
+  alpha: {dir: grp/alpha, hidden: true}'
+kt_ok 'mkdir -p teams/grp/x/home' 'teams:
+  base: {dir: base, requires: [alpha]}
+  alpha: {dir: grp/alpha, requires: [x]}
+  x: {dir: grp/x, hidden: true}'
+# a hidden orphan next to a visible team that has requires on another hidden team
+kt 'alpha: hidden team is required by no visible team' 'mkdir -p teams/grp/x/home' 'teams:
+  base: {dir: base, requires: [x]}
+  x: {dir: grp/x, hidden: true}
+  alpha: {dir: grp/alpha, hidden: true}'
 # F5 a team source must not delete files outside its own targets
 EXD='teams/grp/alpha/home'
 kt "alpha: $EXD/dot_config/fish/exact_conf.d: exact_, remove_ and .chezmoiremove are not allowed in team sources" \
@@ -1117,6 +1229,19 @@ mkteams <<<"$MAP"; mkdir -p "$TR/teams/base/home" "$TR/teams/grp/alpha/home"; ec
 if CHEZMOI="$CHEZMOI" ./check-teams.sh "$TR" 2>"$TRB/kt.err"; then echo "FAIL teams: broken team source passed" >&2; exit 1; fi
 grep -q '^FAIL teams: alpha: chezmoi managed failed: ' "$TRB/kt.err" || { echo "FAIL teams: no 'chezmoi managed failed' line: $(cat "$TRB/kt.err")" >&2; exit 1; }
 shellcheck check-teams.sh
+
+echo "== team repos files =="
+# R1: each team lists exactly the repos of the content table in the design
+trepos() { grep -vE '^[[:space:]]*(#|$)' "teams/$1/repos" | tr '\n' ' '; }
+G=git@gitlab.com:orgavision
+want_repos() { # DIR PATH...
+  d=$1; shift; w=""; for r in "$@"; do w="$w$G/$r.git "; done
+  [ "$(trepos "$d")" = "$w" ] || { echo "FAIL repos: teams/$d/repos is '$(trepos "$d")', wanted '$w'" >&2; exit 1; }
+}
+for d in ov/devstack ov/core-frontend im/backend im/frontend ariadne/devstack; do
+  [ -f "teams/$d/README.md" ] || { echo "FAIL repos: teams/$d/README.md missing" >&2; exit 1; }
+done
+! grep -rqi orgavision1 teams/ || { echo "FAIL repos: teams/ mentions orgavision1" >&2; exit 1; }
 
 echo "== docs =="
 docfail() { echo "FAIL docs: $*" >&2; exit 1; }
@@ -1208,6 +1333,22 @@ grep -qF '~/.ssh/config.d/' <<<"$KEYOPT" || docfail "ssh-agent.md key option lac
 sed -n '/^7\. Follow the SSH setup/,/^8\. /p' README.md | has -F '](docs/ssh-agent.md)' || docfail "README step 7 lacks the ssh-agent.md link"
 sed -n '/^## Further reading/,$p' README.md | has -F 'docs/ssh-agent.md' || docfail "README Further reading lacks docs/ssh-agent.md"
 sed -n '/^##### 1\. Switch SSH/,/^##### 2\./p' docs/migration.md | has -F '](ssh-agent.md)' || docfail "migration.md section 1 lacks the ssh-agent.md link"
+# T8 the migration docs point at the teams
+for t in ov-devstack:ov/devstack ov-nexus:ov/nexus ariadne-devstack:ariadne/devstack ov-core-backend:ov/core-backend ov-core-frontend:ov/core-frontend im-backend:im/backend im-frontend:im/frontend; do
+  grep -qF "\`${t%%:*}\`" docs/migration.md || docfail "migration.md lacks team ${t%%:*}"
+  if [ -f "teams/${t#*:}/repos" ]; then grep -qF "teams/${t#*:}/repos" docs/migration.md || docfail "migration.md lacks teams/${t#*:}/repos"
+  else ! grep -qF "teams/${t#*:}/repos" docs/migration.md || docfail "migration.md names teams/${t#*:}/repos, which does not exist"; fi
+done
+grep -qF 'chezmoi setup teams' docs/migration.md || docfail "migration.md lacks chezmoi setup teams"
+! grep -qF 'is not managed yet; leave it in place' docs/migration.md || docfail "migration.md still says settings.xml is not managed"
+MSK=plugins/orgavision-migration/skills/machine
+! grep -qE 'settings\.xml.*stay, not managed yet' $MSK/SKILL.md || docfail "SKILL.md still says settings.xml is not managed"
+sed -n '/^## Step 8/,$p' $MSK/SKILL.md | has -F 'chezmoi setup teams' || docfail "SKILL.md step 8 lacks chezmoi setup teams"
+for t in ov-core-backend ov-core-frontend im-backend im-frontend; do
+  sed -n '/^## Step 8/,$p' $MSK/SKILL.md | has -F "\`$t\`" || docfail "SKILL.md step 8 lacks $t"
+done
+! grep -qF "<path>.git\` in the final report. Other lines" $MSK/inventory.md || docfail "inventory.md still turns every project.sh line into a clone line"
+grep -F '.m2/settings.xml' $MSK/inventory.md | has -F 'ov-nexus' || docfail "inventory.md settings.xml row lacks ov-nexus"
 echo "docs OK"
 
 echo "== migration plugin =="

@@ -83,7 +83,7 @@ Run these read-only checks:
 5. `grep -nE 'orgavision\.dev|OneDrive' ~/.config/fish/fish_variables ~/.config/fish/fish_plugins | MASK`: fish universal variables, universal paths and fisher plugins that point into OLD, ONEDRIVE or CHECKOUT.
 6. `grep -n '^alias ' ~/.bash_aliases ~/.zprofile | MASK` and `grep -l 'alias' ~/.config/fish/functions/*.fish`: aliases written by `addAlias`.
 7. `find ~/dev -maxdepth 7 -name node_modules -prune -o -path '*/.git/hooks/post-*' -type f -print`, then `grep -l run-repo-script.sh` on the hits: repos with old hooks. `find ~/dev -maxdepth 5 -name .orgavision.dev -type f`: repos with an old script.
-8. `ls -la ~/.m2/settings.xml ~/.gradle/gradle.properties ~/.sdkman ~/.jenv`: these stay, not managed yet.
+8. `ls -la ~/.m2/settings.xml ~/.gradle/gradle.properties`: the `ov-nexus` team writes both from 1Password. `ls -la ~/.sdkman ~/.jenv`: the setup leaves both unmanaged.
 9. `ls -la` on each file in the section "Files the company setup manages" of `inventory.md`. Each one that exists is an item: the first apply replaces it.
 10. `git -C ~/dev/dev/orgavision.dev/source remote get-url origin` gives COMPANY_URL.
 11. Read the non-secret files the targets depend on through MASK, never with a plain `cat`: `.orgavision.dev.config`, `.gitconfig`, `.ssh/config`, the user hook `.orgavision.dev`, `user-setup/Brewfile`, shell rc files, starship and fish files, `bin/` scripts, `dev-stack/compose*.yaml` and `git-hooks/*`. Each `<hidden>` line is an item of the kind "secret value in a file". A `<hidden>` line can also be a harmless setting, such as `AddKeysToAgent yes`: ask the user. Also read `CHECKOUT/stuff/projects.<product>.<team>.sh` for the product and team in `.orgavision.dev.config`. Step 7 may delete CHECKOUT, so keep what Step 8 needs from it.
@@ -256,7 +256,7 @@ One table with every item from the Step 1 table, in its order: `#`, item, target
 
 Below the table:
 
-1. Product and team from `.orgavision.dev.config`. One `git clone git@gitlab.com:orgavision/<path>.git` line for each `project.sh '<path>'` call in the user hook and in the projects file of that product and team, when `~/dev/<path>/source` does not exist.
+1. Product and team from `.orgavision.dev.config`. Map them to a team id: core and be to `ov-core-backend`, core and fe to `ov-core-frontend`, im and be to `im-backend`, im and fe to `im-frontend`. The user picks it in the Teams prompt, or reruns the prompt with `chezmoi setup teams`. The team clones its repos to `~/dev/<path>/source`. Add one `git clone git@gitlab.com:orgavision/<path>.git` line only for a `project.sh '<path>'` call in the user hook that no team repos file lists (`teams/<dir>/repos`), when `~/dev/<path>/source` does not exist.
 2. Repos with a `.orgavision.dev` script, for `/orgavision-migration:repo`.
 3. Open manual steps, for example a push of PERSONAL to GitLab, Step 7 after the waiting week, or `rm -rf "REAL"` once every machine is migrated.
 4. With BRANCH set: after the new setup reaches the default branch, `chezmoi git -- fetch`, `chezmoi git -- switch main`, then `chezmoi update`.

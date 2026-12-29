@@ -1,7 +1,8 @@
 {{- $c := includeTemplate "teams-closure" . | fromJson -}}
 #!/bin/bash
 # Applies the selected teams (picks plus requires closure) from the working tree:
-# each team's home/ with its own chezmoi state, and its Brewfile on macOS when it changed.
+# each team's home/ with its own chezmoi state, its Brewfile on macOS when it changed,
+# and the repos its repos file lists (existing targets are skipped).
 # A failing team does not stop the others. Its hash and list entry are not stored, so the next apply retries it.
 set -o pipefail
 
@@ -19,8 +20,32 @@ echo {{ printf "NOTE: unknown team %s skipped (not in teams/teams.yaml)." . | sq
 
 [ "${#TEAMS[@]}" -gt 0 ] || exit 0
 
+# The bootstrap apply runs before a new shell; team scripts need claude, jq and devbox tools.
+export PATH="$HOME/.local/bin:$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:$PATH"
+
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 join() { local IFS=,; echo "$*" | sed 's/,/, /g'; }
+
+# clone_repos ID FILE: clones each "<url> [<target>]" line whose target is missing.
+# Without a target the orgavision-clone-target helper decides. Returns 1 when a line failed.
+clone_repos() {
+  local id="$1" file="$2" url target rest rc=0
+  while read -r url target rest || [ -n "$url" ]; do
+    case "$url" in ''|'#'*) continue ;; esac
+    case "$target" in
+      '') target="$("$HOME/.local/bin/orgavision-clone-target" clone "$url")"
+          if [ -z "$target" ]; then echo "$id: no target for $url" >&2; rc=1; continue; fi ;;
+      \~/*) target="$HOME/${target#\~/}" ;;
+    esac
+    [ -e "$target" ] && continue
+    if ! { mkdir -p "$(dirname "$target")" && GIT_TERMINAL_PROMPT=0 git clone -- "$url" "$target"; }; then
+      echo "$id: clone failed for $url" >&2
+      case "$url" in https://github.com/*) echo "$id: for GitHub https URLs run: gh auth login" >&2 ;; esac
+      rc=1
+    fi
+  done < "$file"
+  return "$rc"
+}
 
 ALL=()
 for t in "${TEAMS[@]}"; do ALL+=("${t%% *}"); done
@@ -44,6 +69,19 @@ for t in "${TEAMS[@]}"; do
     if [ "$hash" != "$(cat "$hashfile" 2>/dev/null || true)" ]; then
       command -v brew >/dev/null 2>&1 || eval "$(/opt/homebrew/bin/brew shellenv)"
       if brew bundle install --file "$src/Brewfile"; then
+        mkdir -p "$STATE_DIR"
+        printf '%s\n' "$hash" > "$hashfile"
+      else
+        FAILED+=("$id")
+        continue
+      fi
+    fi
+  fi
+  if [ -f "$src/repos" ]; then
+    hashfile="$STATE_DIR/team-$id-repos.sha256"
+    hash="$(sha < "$src/repos" | cut -d' ' -f1)"
+    if [ "$hash" != "$(cat "$hashfile" 2>/dev/null || true)" ]; then
+      if clone_repos "$id" "$src/repos"; then
         mkdir -p "$STATE_DIR"
         printf '%s\n' "$hash" > "$hashfile"
       else

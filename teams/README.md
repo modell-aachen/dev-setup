@@ -15,6 +15,7 @@ teams/
     home/               chezmoi source, applied to ~ (optional)
     plugin.json         Devbox plugin with the team's packages (optional)
     Brewfile            macOS apps, run with brew bundle (optional)
+    repos               git repos to clone, one per line (optional)
     README.md           what the team adds (optional)
 ```
 
@@ -32,8 +33,14 @@ teams:
 1. `dir`: path relative to `teams/`. It must exist and stay inside `teams/`.
 2. `requires`: ids of other teams. Picking `alpha` also applies `base`.
    Cycles are fine, the closure ends.
-3. The committed file is `teams: {}`. With no teams, nothing is asked and
-   nothing is applied.
+3. `hidden`: `true` marks a technical team. The Teams prompt does not offer it
+   and a pick of it is dropped. It is applied only when a team requires it,
+   so CI fails a hidden team that no visible team reaches through `requires`.
+   Default `false`.
+4. The committed file maps 7 teams. `ov-devstack`, `ov-nexus` and
+   `ariadne-devstack` are hidden. The prompt offers the other 4:
+   `ov-core-backend`, `ov-core-frontend`, `im-backend` and `im-frontend`.
+   With `teams: {}`, nothing is asked and nothing is applied.
 
 ## Selection
 
@@ -44,6 +51,8 @@ teams:
    team added in another clone shows up only after it is merged and
    `chezmoi update` ran.
 3. A picked id that left the mapping prints a NOTE and is skipped.
+   Hidden ids are not choices: the prompt does not list them and a stored
+   pick of one is dropped on the next prompt.
 4. Deselecting a team removes only its Devbox packages, because its
    plugin include goes on the next apply. Its dotfiles and Homebrew entries
    stay on the machine.
@@ -57,8 +66,28 @@ ties by id, and a cycle keeps id order.
    `~/.config/chezmoi/chezmoistate-team-<id>.boltdb`.
 2. Includes `teams/<dir>/plugin.json` in the global `devbox.json`.
 3. Runs `brew bundle` on macOS for `teams/<dir>/Brewfile` when its hash changed.
-4. Prints a `Teams:` line when the list changed. A failed team prints an
+4. Clones the repos in `teams/<dir>/repos` when the file changed. A target
+   that already exists is skipped. A failed clone fails the team and the next
+   apply retries it. For a GitHub https URL the error says to run
+   `gh auth login`.
+5. Prints a `Teams:` line when the list changed. A failed team prints an
    ERROR naming it and the apply exits 1.
+
+## Repos
+
+`teams/<dir>/repos` lists git repos, one per line: `<url> [<target>]`.
+
+```
+# comment
+git@gitlab.com:orgavision/a.git
+https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib
+```
+
+1. `url`: `git@<host>:<path>` or `https://github.com/<path>`.
+2. `target`: optional, must start with `~/` and contain no `..` segment.
+3. Lines starting with `#` and blank lines are ignored.
+4. A URL may appear once per file. CI fails on a bad URL, a bad target,
+   a third field and a duplicate URL, and names the line number.
 
 ## Drop-ins
 
@@ -95,7 +124,8 @@ Forbidden targets, because a drop-in exists for each: `.zshenv`, `.zshrc`,
 
 ## Devbox plugins
 
-1. `plugin.json` needs `name` and `packages`.
+1. `plugin.json` holds only `name` and `packages`. `packages` is an array, or an
+   object of package name to options such as `platforms`.
 2. Packages only. Environment variables and shell settings go into drop-ins,
    because plugin `env` and `init_hook` reach neither fish nor non-interactive
    shells.
@@ -154,7 +184,7 @@ Example: team `data`, requires `base`.
 3. Add packages in `teams/data/plugin.json`:
 
    ```json
-   {"name": "data", "version": "0.0.1", "packages": ["duckdb@latest"]}
+   {"name": "data", "packages": ["duckdb@latest"]}
    ```
 
 4. Check: `./check-teams.sh .`

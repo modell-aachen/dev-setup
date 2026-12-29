@@ -23,6 +23,7 @@ if ! tys="$(jq -r '
     else $t | to_entries[]
       | if (.value | type) != "object" then "\(.key) must be a mapping"
         elif ((.value.dir // "") | type) != "string" then "\(.key): dir must be a string"
+        elif ((.value.hidden // false) | type) != "boolean" then "\(.key): hidden must be true or false"
         elif ((.value.requires // []) | type != "array" or any(.[]; type != "string")) then "\(.key): requires must be a list of strings"
         else empty end
     end' "$T/map.json" 2>&1)"; then
@@ -30,7 +31,7 @@ if ! tys="$(jq -r '
 fi
 if [ -n "$tys" ]; then while IFS= read -r l; do fail "teams.yaml: $l"; done <<<"$tys"; exit 1; fi
 
-plugin_ok() { jq -e '(.name | type == "string") and (.packages | type == "array")' "$1" >/dev/null 2>&1; }
+plugin_ok() { jq -e '(.name | type == "string") and (.packages | type == "array" or type == "object")' "$1" >/dev/null 2>&1; }
 
 if [ ! -f "$ROOT/devbox/plugin.json" ] || ! plugin_ok "$ROOT/devbox/plugin.json"; then fail "devbox: plugin.json needs name and packages"; fi
 
@@ -81,6 +82,24 @@ attr_scan() {
   return 0
 }
 
+# repos_check ID FILE: each line is "<url> [<target>]", see teams/README.md "Repos"
+repos_check() {
+  local id="$1" file="$2" n=0 line u t
+  local -a f
+  local seen=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    read -ra f <<<"$line"
+    if [ "${#f[@]}" -eq 0 ] || [[ "${f[0]}" == '#'* ]]; then continue; fi
+    u="${f[0]}"; t="${f[1]:-}"
+    if [ "${#f[@]}" -gt 2 ]; then fail "$id: repos line $n: too many fields"; continue; fi
+    if ! [[ "$u" =~ ^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+$ || "$u" =~ ^https://github\.com/[A-Za-z0-9._/-]+$ ]]; then fail "$id: repos line $n: bad URL $u"; continue; fi
+    if [ -n "$t" ] && { ! [[ "$t" =~ ^[~]/ ]] || [[ "/$t/" == */../* ]]; }; then fail "$id: repos line $n: target must start with ~/"; continue; fi
+    case "$seen" in *"|$u|"*) fail "$id: repos line $n: duplicate URL $u";; esac
+    seen="$seen|$u|"
+  done < "$file"
+}
+
 while IFS= read -r id; do
   dir="$(jq -r --arg i "$id" '.teams[$i].dir // ""' "$T/map.json")"
   [[ "$id" =~ ^[a-z0-9-]+$ ]] || fail "$id: id must match ^[a-z0-9-]+\$"
@@ -89,7 +108,9 @@ while IFS= read -r id; do
   done < <(jq -r --arg i "$id" '.teams[$i].requires // [] | .[]' "$T/map.json")
   case "/$dir/" in //*|*/../*|*/./*) fail "$id: dir must be a relative path inside teams/"; continue;; esac
   if [ -z "$dir" ] || [ ! -d "$ROOT/teams/$dir" ]; then fail "$id: dir teams/$dir does not exist"; continue; fi
-  if [ -f "$ROOT/teams/$dir/plugin.json" ] && ! plugin_ok "$ROOT/teams/$dir/plugin.json"; then fail "$id: plugin.json needs name and packages"; fi
+  if [ -f "$ROOT/teams/$dir/plugin.json" ] && ! plugin_ok "$ROOT/teams/$dir/plugin.json"; then fail "$id: plugin.json needs name and packages"
+  elif [ -f "$ROOT/teams/$dir/plugin.json" ] && ! jq -e 'keys - ["name","packages"] | length == 0' "$ROOT/teams/$dir/plugin.json" >/dev/null 2>&1; then fail "$id: plugin.json may hold only name and packages"; fi
+  if [ -f "$ROOT/teams/$dir/repos" ]; then repos_check "$id" "$ROOT/teams/$dir/repos"; fi
   [ -d "$ROOT/teams/$dir/home" ] || continue
   # A source state that does not parse (template error, newer .chezmoiversion) passes target-path, so read it as apply does.
   mkdir -p "$T/dest-$id"
@@ -120,6 +141,16 @@ while IFS= read -r id; do
     done
   done < "$T/team.tsv"
 done < <(jq -r '.teams // {} | keys[]' "$T/map.json")
+
+# a hidden team is applied only through requires, so some visible team must reach it
+if ! orph="$(jq -r '
+  (.teams // {}) as $t
+  | [$t | to_entries[] | select(.value.hidden != true) | .key] as $v
+  | ({} | .r = $v) | until(.n == .r; .n = .r | .r = ((.r + [.r[] as $i | $t[$i].requires // [] | .[] | select(. as $k | $t | has($k))]) | unique)) | .r as $reach
+  | $t | to_entries[] | select(.value.hidden == true and (.key | IN($reach[]) | not)) | .key' "$T/map.json" 2>&1)"; then
+  fail "hidden reachability: $(head -n 1 <<<"$orph")"; exit 1
+fi
+if [ -n "$orph" ]; then while IFS= read -r id; do fail "$id: hidden team is required by no visible team"; done <<<"$orph"; fi
 
 # overlap: one target reached from two source files, in two owners or in one
 LC_ALL=C sort -t $'\t' -k1,1 -k2,2 -k3,3 "$T/targets.tsv" | awk -F '\t' '
