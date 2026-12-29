@@ -1,0 +1,77 @@
+#!/bin/bash
+# Clones the personal repo on the first apply, then applies personal dotfiles
+# (if the repo opts in with a .chezmoiroot). Runs after every company apply and
+# after run_after_00-ssh-access (name order), so the clone can use the SSH setup.
+set -eo pipefail
+
+PERSONAL_DIR="$HOME/.local/share/orgavision-dev/personal"
+PERSONAL_STATE="$HOME/.config/chezmoi/chezmoistate-personal.boltdb"
+
+# --- 1. Clone on the first apply. A failure is a NOTE, never an abort. ----
+PERSONAL_URL={{ .personal_repo_url | squote }}
+if [ -n "$PERSONAL_URL" ] && [ ! -e "$PERSONAL_DIR/.git" ]; then
+  # Fresh Linux machines get git from Devbox, which is not on PATH yet.
+  if ! command -v git >/dev/null 2>&1; then
+    PATH="$HOME/.local/bin:$PATH"
+    eval "$(devbox global shellenv 2>/dev/null)" || true
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo "NOTE: cannot clone the personal repo $PERSONAL_URL: git not found. Open a new shell, then run \"chezmoi apply\"."
+    exit 0
+  fi
+  if ! GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new" \
+    git clone -- "$PERSONAL_URL" "$PERSONAL_DIR"; then
+    echo "NOTE: cannot clone the personal repo $PERSONAL_URL. Run \"chezmoi setup ssh\", then \"chezmoi apply\"."
+    exit 0
+  fi
+fi
+
+# --- 2. Guard: personal repo present and opted into dotfiles? -------------
+[ -f "$PERSONAL_DIR/.chezmoiroot" ] || exit 0
+ROOT="$(cat "$PERSONAL_DIR/.chezmoiroot")"
+[ -n "$ROOT" ] && [ -d "$PERSONAL_DIR/$ROOT" ] || exit 0
+
+# --- 3. Refresh (offline-tolerant) ----------------------------------------
+if command -v git >/dev/null 2>&1; then
+  git -C "$PERSONAL_DIR" pull --ff-only --quiet \
+    || echo "NOTE: personal repo pull failed (offline?) — applying last known state."
+fi
+
+# --- 4. Overlap check: strict separation of company and personal targets --
+#        Throwaway state files: read-only chezmoi calls inside a run script
+#        must not touch the outer apply's locked persistent state.
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+"$CHEZMOI_EXECUTABLE" managed --include files,symlinks --source "$CHEZMOI_SOURCE_DIR" \
+  --persistent-state "$TMP/company.boltdb" | LC_ALL=C sort > "$TMP/company.list"
+"$CHEZMOI_EXECUTABLE" managed --include files,symlinks --source "$PERSONAL_DIR" \
+  --persistent-state "$TMP/personal.boltdb" | LC_ALL=C sort > "$TMP/personal.list"
+# Owners: the company repo, then each selected team (closure) that has a home/.
+OVERLAP="$(comm -12 "$TMP/company.list" "$TMP/personal.list" | sed 's/$/ (company repo)/')"
+{{ $c := includeTemplate "teams-closure" . | fromJson -}}
+{{ range $c.teams -}}
+if [ -d {{ joinPath $.chezmoi.workingTree "teams" .dir "home" | squote }} ]; then
+  # A team source chezmoi cannot read must not stop the personal repo (check-teams.sh fails CI on it).
+  if "$CHEZMOI_EXECUTABLE" managed --include files,symlinks --source {{ joinPath $.chezmoi.workingTree "teams" .dir "home" | squote }} \
+    --persistent-state "$TMP/team-{{ .id }}.boltdb" > "$TMP/team-{{ .id }}.raw"; then
+    LC_ALL=C sort "$TMP/team-{{ .id }}.raw" > "$TMP/team-{{ .id }}.list"
+    T="$(comm -12 "$TMP/team-{{ .id }}.list" "$TMP/personal.list" | sed 's/$/ (team {{ .id }})/')"
+    [ -z "$T" ] || OVERLAP="${OVERLAP:+$OVERLAP$'\n'}$T"
+  else
+    echo "NOTE: team {{ .id }}: chezmoi managed failed, its files are not checked for overlap" >&2
+  fi
+fi
+{{ end -}}
+OVERLAP="$(printf '%s\n' "$OVERLAP" | grep . || true)"
+if [ -n "$OVERLAP" ]; then
+  {
+    echo "ERROR: the personal repo manages targets owned by the company repo or a selected team:"
+    echo "$OVERLAP"
+    echo "Remove them from the personal repo, then run chezmoi apply again."
+  } >&2
+  exit 1
+fi
+
+# --- 5. Apply personal dotfiles. The separate state file is mandatory: a --
+#        nested chezmoi sharing the outer state deadlocks on the state lock.
+"$CHEZMOI_EXECUTABLE" apply --source "$PERSONAL_DIR" --persistent-state "$PERSONAL_STATE"

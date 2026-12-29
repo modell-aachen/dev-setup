@@ -1,0 +1,71 @@
+#!/bin/bash
+# Ensures Homebrew, ~/.local/bin and the Devbox global tools are on PATH for
+# bash. Unlike zsh (.zshenv) and fish (conf.d), bash has no env-file / drop-in
+# layer, and ~/.bashrc is owned by the user's personal repo — so instead of
+# managing the file, we maintain one clearly-marked, idempotent block in it.
+# The block is stripped and re-appended on every run, so editing it here rolls
+# the change out; a re-run with no change is a no-op.
+set -eo pipefail
+
+RC="$HOME/.bashrc"
+BEGIN="# >>> orgavision.dev (managed) >>>"
+END="# <<< orgavision.dev (managed) <<<"
+
+read -r -d '' BLOCK <<'EOF' || true
+# >>> orgavision.dev (managed) >>>
+# Managed by the orgavision.dev company repo. Do not edit between the markers.
+# Homebrew and the Devbox global tools for every bash. Skipped only when
+# already in front of /usr/bin: macOS path_helper moves entries behind it.
+if [[ -x /opt/homebrew/bin/brew ]]; then
+  case ":$PATH:" in
+    *":/opt/homebrew/bin:"*":/usr/bin:"*) ;;
+    *) eval "$(/opt/homebrew/bin/brew shellenv)" ;;
+  esac
+fi
+case ":$PATH:" in
+  *":$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:"*":/usr/bin:"*) ;;
+  *) export PATH="$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:$PATH" ;;
+esac
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+# Team snippets (POSIX sh) from ~/.config/shell/conf.d/*.sh, after the PATH
+# lines so they see the Devbox tools. Silent when the directory is missing.
+for __f in "$HOME"/.config/shell/conf.d/*.sh; do
+  if [ -r "$__f" ]; then . "$__f"; fi
+done
+unset __f
+if [[ $- == *i* ]] && command -v devbox >/dev/null 2>&1; then
+  eval "$(devbox global shellenv 2>/dev/null)" || true
+fi
+if [[ $- == *i* ]]; then
+  # git clone target shim: redirect `git clone <url>` into ~/dev when no
+  # destination is given.
+  git() {
+    if [ "${1:-}" = clone ]; then
+      local __t
+      __t=$("$HOME/.local/bin/orgavision-clone-target" "$@" 2>/dev/null) || true
+      if [ -n "$__t" ]; then
+        command git "$@" "$__t"
+        return
+      fi
+    fi
+    command git "$@"
+  }
+fi
+# <<< orgavision.dev (managed) <<<
+EOF
+
+touch "$RC"
+
+# Strip any previous managed block (markers included), then append the current
+# one after a single blank line.
+tmp="$(mktemp)"
+awk -v b="$BEGIN" -v e="$END" '$0==b{skip=1;next} $0==e{skip=0;next} !skip' "$RC" > "$tmp"
+{
+  cat "$tmp"
+  [ -s "$tmp" ] && echo ""
+  printf '%s\n' "$BLOCK"
+} > "$RC"
+rm -f "$tmp"

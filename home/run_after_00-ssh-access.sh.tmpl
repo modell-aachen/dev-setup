@@ -1,0 +1,6 @@
+#!/bin/bash
+# Sets up SSH access to GitLab and GitHub. The setup skips itself when the marker is current
+# and when there is no terminal. A failed or aborted run only prints a note, so the apply finishes.
+"$HOME/.local/bin/chezmoi-setup" ssh --if-needed && exit 0
+echo 'NOTE: SSH access to GitLab/GitHub is not set up yet; run "chezmoi setup ssh".'
+exit 0

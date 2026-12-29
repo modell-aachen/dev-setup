@@ -1,0 +1,8 @@
+{
+  "name": "orgavision-migration",
+  "description": "Guided migration from the old orgavision.dev setup to chezmoi, Devbox and 1Password",
+  "version": "0.1.0",
+  "author": {
+    "name": "Ariadne"
+  }
+}

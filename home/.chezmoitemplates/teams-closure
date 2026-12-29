@@ -1,0 +1,39 @@
+{{- /* Picks (.teams) plus their requires closure, as JSON {"teams":[{id,dir}],"unknown":[ids]}. */ -}}
+{{- $m := (include (joinPath .chezmoi.workingTree "teams/teams.yaml") | fromYaml).teams | default dict -}}
+{{- $picks := list -}}
+{{- if hasKey . "teams" }}{{ $picks = .teams }}{{ end -}}
+{{- $sel := dict -}}
+{{- $unknown := list -}}
+{{- range $picks -}}
+{{-   if hasKey $m . }}{{ $_ := set $sel . true }}{{ else }}{{ $unknown = append $unknown . }}{{ end -}}
+{{- end -}}
+{{- /* One pass per mapping entry is enough for any chain, and ends a cycle. */ -}}
+{{- range until (len $m) -}}
+{{-   range $id := keys $sel -}}
+{{-     range (dig "requires" list (index $m $id)) -}}
+{{-       if hasKey $m . }}{{ $_ := set $sel . true }}{{ end -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- /* Dependency order: each round takes the first id (sorted) whose selected requires are all placed. A cycle takes the first unplaced id. */ -}}
+{{- $ids := keys $sel | sortAlpha -}}
+{{- $placed := dict -}}
+{{- $teams := list -}}
+{{- range $ids -}}
+{{-   $pick := "" -}}
+{{-   range $id := $ids -}}
+{{-     if and (eq $pick "") (not (hasKey $placed $id)) -}}
+{{-       $ready := true -}}
+{{-       range (dig "requires" list (index $m $id)) -}}
+{{-         if and (hasKey $sel .) (not (hasKey $placed .)) (ne . $id) }}{{ $ready = false }}{{ end -}}
+{{-       end -}}
+{{-       if $ready }}{{ $pick = $id }}{{ end -}}
+{{-     end -}}
+{{-   end -}}
+{{-   if eq $pick "" -}}
+{{-     range $id := $ids }}{{ if and (eq $pick "") (not (hasKey $placed $id)) }}{{ $pick = $id }}{{ end }}{{ end -}}
+{{-   end -}}
+{{-   $_ := set $placed $pick true -}}
+{{-   $teams = append $teams (dict "id" $pick "dir" (index $m $pick).dir) -}}
+{{- end -}}
+{{- dict "teams" $teams "unknown" ($unknown | uniq) | toJson -}}

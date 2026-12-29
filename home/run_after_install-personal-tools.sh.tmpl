@@ -1,0 +1,54 @@
+#!/bin/bash
+# Installs the personal tool lists (personal-packages.json, Brewfile.personal)
+# from the personal repo clone (pulling it first when it has no .chezmoiroot).
+# Runs after run_after_apply-personal (name order), so it sees the clone that
+# run_after_apply-personal cloned or pulled in this apply.
+# Additions install. Removals uninstall nothing.
+set -eo pipefail
+
+PERSONAL_DIR="$HOME/.local/share/orgavision-dev/personal"
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/orgavision-dev/personal-tools.sha256"
+
+[ -d "$PERSONAL_DIR" ] || exit 0
+
+# A clone with .chezmoiroot is pulled by run_after_apply-personal. A tools-only
+# clone has no such script, so pull it here.
+if [ ! -f "$PERSONAL_DIR/.chezmoiroot" ] && command -v git >/dev/null 2>&1; then
+  git -C "$PERSONAL_DIR" pull --ff-only --quiet \
+    || echo "NOTE: personal repo pull failed (offline?), using the last known state."
+fi
+
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+IS_MAC=0
+[ "$(uname)" = Darwin ] && IS_MAC=1
+
+# Hash the files only. No devbox or brew call before the comparison.
+HASH="$({
+  printf 'personal-packages.json\n'
+  cat "$PERSONAL_DIR/personal-packages.json" 2>/dev/null || true
+  if [ "$IS_MAC" = 1 ]; then
+    printf 'Brewfile.personal\n'
+    cat "$PERSONAL_DIR/Brewfile.personal" 2>/dev/null || true
+  fi
+} | sha | cut -d' ' -f1)"
+
+[ "$HASH" = "$(cat "$STATE_FILE" 2>/dev/null || true)" ] && exit 0
+
+export PATH="$HOME/.local/bin:$PATH"
+
+if [ -f "$PERSONAL_DIR/personal-packages.json" ]; then
+  eval "$(devbox global shellenv 2>/dev/null)" || true
+  jq -r '.packages | if type=="array" then .[] else keys[] end' \
+    "$PERSONAL_DIR/personal-packages.json" \
+  | while IFS= read -r pkg; do
+      [ -n "$pkg" ] && devbox global add "$pkg"
+    done
+fi
+
+if [ "$IS_MAC" = 1 ] && [ -f "$PERSONAL_DIR/Brewfile.personal" ]; then
+  command -v brew >/dev/null 2>&1 || eval "$(/opt/homebrew/bin/brew shellenv)"
+  brew bundle install --file "$PERSONAL_DIR/Brewfile.personal"
+fi
+
+mkdir -p "$(dirname "$STATE_FILE")"
+printf '%s\n' "$HASH" > "$STATE_FILE"

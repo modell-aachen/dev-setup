@@ -1,0 +1,272 @@
+#!/bin/bash
+# Managed by the orgavision.dev company repo. Sets up SSH access to GitLab and
+# GitHub through the 1Password SSH agent, and upgrades the installed tools.
+# Entry points: `chezmoi-setup <subcommand>` and, because chezmoi finds
+# chezmoi-<name> on PATH, `chezmoi setup <subcommand>`.
+# Marker: ${XDG_STATE_HOME:-$HOME/.local/state}/orgavision-dev/ssh-access.ok
+# holds one version line. A missing or different line means "not set up".
+# Exit codes of ssh: 0 access works (marker written), 1 not done.
+# With --if-needed: 0 marker current, 3 not interactive and marker not current.
+# Never prints or writes a private key.
+set -uo pipefail
+
+ACCOUNT="modac.1password.eu"
+VAULT="Employee"
+TITLE_GITLAB="SSH-Key Gitlab"
+TITLE_GITHUB="SSH-Key Github"
+HOSTS="gitlab.com github.com"
+APP_DIR="${CHEZMOI_SETUP_MAC_APP:-/Applications/1Password.app}"
+# The Devbox op cannot join the setgid onepassword-cli group; the apt package can.
+LINUX_OP="${CHEZMOI_SETUP_LINUX_OP:-/usr/bin/op}"
+# A shell without `brew shellenv` lacks brew on PATH.
+BREW="${CHEZMOI_SETUP_BREW:-/opt/homebrew/bin/brew}"
+MARKER="${XDG_STATE_HOME:-$HOME/.local/state}/orgavision-dev/ssh-access.ok"
+MARKER_LINE="v1 $ACCOUNT $VAULT gitlab.com=$TITLE_GITLAB github.com=$TITLE_GITHUB"
+
+usage() {
+  cat <<'USAGE'
+Usage: chezmoi-setup <subcommand> [options]
+
+Subcommands:
+  ssh [--if-needed]   check SSH access to gitlab.com and github.com and set
+                      it up through the 1Password SSH agent
+                      --if-needed: exit 0 at once when already set up, exit 3
+                      without a terminal when not
+  update              upgrade the installed tools: brew on macOS, apt-get on
+                      Linux, then the Devbox global packages
+  teams               change the team selection: asks the prompts again
+                      (name, email and repo keep their current values), then
+                      applies
+USAGE
+}
+
+die() { echo "chezmoi-setup: $*" >&2; exit 1; }
+
+interactive() { [ -t 0 ] || [ "${CHEZMOI_SETUP_INTERACTIVE:-}" = 1 ]; }
+
+marker_current() { [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$MARKER_LINE" ]; }
+
+write_marker() {
+  mkdir -p "$(dirname "$MARKER")" || die "cannot create $(dirname "$MARKER")"
+  printf '%s\n' "$MARKER_LINE" > "$MARKER" || die "cannot write $MARKER"
+}
+
+# wait_enter "<what to do>": without a terminal there is nobody to wait for.
+wait_enter() {
+  interactive || die "$1. Run \"chezmoi setup ssh\" in a terminal."
+  read -r -p "$1. Press Enter to check again, Ctrl-D to skip the SSH setup: " _ \
+    || die "SSH setup skipped. The next \"chezmoi apply\" asks again."
+}
+
+op() {
+  if [ "$OS" = Linux ] && [ -x "$LINUX_OP" ]; then "$LINUX_OP" "$@"; else command op "$@"; fi
+}
+
+agent_ready() {
+  ssh-add -l >/dev/null 2>&1
+  [ "$?" -le 1 ]
+}
+
+app_present() {
+  if [ "$OS" = Darwin ]; then [ -d "$APP_DIR" ]; else command -v 1password >/dev/null 2>&1; fi
+}
+
+start_app() {
+  if [ "$OS" = Darwin ]; then open -a 1Password >/dev/null 2>&1 || true
+  else nohup 1password >/dev/null 2>&1 & fi
+}
+
+# ssh_test <host>: prints ok, denied, unapproved or error; raw output in $SSH_OUT.
+ssh_test() {
+  local out
+  out="$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "git@$1" 2>&1)"
+  printf '%s\n' "$out" > "$SSH_OUT"
+  case "$out" in
+    *"Welcome to GitLab"*|*"successfully authenticated"*) echo ok ;;
+    *"agent refused operation"*|*"signing failed"*) echo unapproved ;;
+    *"Permission denied (publickey)"*) echo denied ;;
+    *) echo error ;;
+  esac
+}
+
+# fix_host <host>: make ssh to a host that answered "denied" work.
+# 1Password CLI ready, key created only when the item is missing, CLI login
+# only when needed, public key uploaded only when missing, then retest.
+fix_host() {
+  local host=$1 tool title r out body have_item list err
+  case "$host" in
+    gitlab.com) tool=glab; title=$TITLE_GITLAB ;;
+    github.com) tool=gh; title=$TITLE_GITHUB ;;
+    *) die "unknown host $host" ;;
+  esac
+  until list="$(op account list 2>/dev/null)"; [[ $list == *"$ACCOUNT"* ]]; do
+    wait_enter "In 1Password, turn on \"Integrate with 1Password CLI\" and sign in to $ACCOUNT"
+  done
+  # Reading the item unlocks 1Password; a locked app may list no keys and look "denied".
+  # Only a missing item may create a key: any other failure would add a duplicate.
+  while :; do
+    if err="$(op item get "$title" --vault "$VAULT" --account "$ACCOUNT" 2>&1)"; then have_item=1; break; fi
+    case "$err" in
+      *"isn't an item"*) have_item=0; break ;;
+    esac
+    wait_enter "Unlock 1Password and approve the request"
+  done
+  while :; do
+    r="$(ssh_test "$host")"
+    case "$r" in
+      ok) return 0 ;;
+      denied) break ;;
+      error) cat "$SSH_OUT" >&2; die "cannot reach $host over ssh" ;;
+    esac
+    wait_enter "Unlock 1Password and approve the SSH request for $host"
+  done
+  # A token in the environment hides the stored login and blocks "auth refresh".
+  cli() {
+    if [ "$tool" = glab ]; then env -u GITLAB_TOKEN -u GITLAB_ACCESS_TOKEN -u OAUTH_TOKEN glab "$@"; else env -u GITHUB_TOKEN -u GH_TOKEN gh "$@"; fi
+  }
+  if ! cli auth status --hostname "$host" >/dev/null 2>&1; then
+    interactive || die "$tool is not logged in to $host. Run \"chezmoi setup ssh\" in a terminal."
+    if [ "$tool" = glab ]; then cli auth login --hostname "$host"
+    else cli auth login --hostname "$host" --web --git-protocol ssh --skip-ssh-key --scopes admin:public_key; fi
+  fi
+  if [ "$have_item" = 0 ]; then
+    op item create --category "SSH Key" --ssh-generate-key ed25519 --title "$title" \
+      --vault "$VAULT" --account "$ACCOUNT" >/dev/null || die "cannot create \"$title\" in 1Password"
+  fi
+  op read "op://$VAULT/$title/public key" --account "$ACCOUNT" > "$PUB_FILE" || die "cannot read the public key of \"$title\""
+  body="$(awk '{print $2}' "$PUB_FILE")"
+  [ -n "$body" ] || die "the public key of \"$title\" is empty"
+
+  list="$(cli ssh-key list 2>/dev/null)"
+  if [[ $list != *"$body"* ]]; then
+    if ! out="$(cli ssh-key add "$PUB_FILE" --title "$title" 2>&1)"; then
+      case "$out" in
+        *public_key*)
+          cli auth refresh --hostname "$host" --scopes admin:public_key
+          out="$(cli ssh-key add "$PUB_FILE" --title "$title" 2>&1)" || { echo "$out" >&2; die "cannot upload the key to $host"; } ;;
+        *) echo "$out" >&2; die "cannot upload the key to $host" ;;
+      esac
+    fi
+  fi
+  while :; do
+    r="$(ssh_test "$host")"
+    case "$r" in
+      ok) return 0 ;;
+      error) cat "$SSH_OUT" >&2; die "cannot reach $host over ssh" ;;
+    esac
+    wait_enter "Check that the key \"$title\" is uploaded to $host and approve the SSH request in 1Password"
+  done
+}
+
+cmd_ssh() {
+  local if_needed=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --if-needed) if_needed=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+  if [ "$if_needed" = 1 ]; then
+    marker_current && exit 0
+    interactive || exit 3
+  fi
+
+  # run_after scripts inherit chezmoi's PATH, which lacks these on the first apply
+  PATH="$HOME/.local/bin:$PATH"
+  if command -v devbox >/dev/null 2>&1; then
+    eval "$(devbox global shellenv 2>/dev/null)" || true
+  fi
+  OS="$(uname)"
+  if [ "$OS" = Darwin ]; then
+    SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  else
+    SSH_AUTH_SOCK="$HOME/.1password/agent.sock"
+  fi
+  export SSH_AUTH_SOCK
+  SSH_OUT="$(mktemp)" || die "mktemp failed"
+  PUB_FILE="$(mktemp)" || die "mktemp failed"
+  trap 'rm -f "$SSH_OUT" "$PUB_FILE"' EXIT
+
+  local opened=0
+  until agent_ready; do
+    interactive || die "the 1Password SSH agent is not reachable. Run \"chezmoi setup ssh\" in a terminal."
+    app_present || die "1Password is not installed. \"chezmoi apply\" runs the install-tools script, which installs it."
+    if [ "$opened" = 0 ]; then start_app; opened=1; fi
+    if [ "$OS" = Linux ]; then
+      echo "In 1Password: sign in, open Settings, Security, turn on \"Unlock using system authentication\"."
+    fi
+    echo "In 1Password: sign in, open Settings, Developer, turn on \"Use the SSH agent\" and \"Integrate with 1Password CLI\"."
+    wait_enter "Set up 1Password as described"
+  done
+
+  local host r denied=""
+  for host in $HOSTS; do
+    while :; do
+      r="$(ssh_test "$host")"
+      [ "$r" = unapproved ] || break
+      wait_enter "Unlock 1Password and approve the SSH request for $host"
+    done
+    case "$r" in
+      ok) ;;
+      denied) denied="$denied $host" ;;
+      *) cat "$SSH_OUT" >&2; die "cannot reach $host over ssh" ;;
+    esac
+  done
+  for host in $denied; do fix_host "$host"; done
+  write_marker
+}
+
+# The install-tools script runs only when its tool lists change and the Devbox
+# lock pins versions, so nothing else upgrades the tools.
+cmd_update() {
+  case "${1:-}" in
+    "") ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  local rc=0
+  case "$(uname)" in
+    Darwin)
+      command -v brew >/dev/null 2>&1 && BREW=brew
+      { "$BREW" update && "$BREW" upgrade; } || rc=1 ;;
+    Linux) { sudo apt-get update && sudo apt-get upgrade; } || rc=1 ;;
+  esac
+  devbox global update || rc=1
+  exit "$rc"
+}
+
+# init --prompt asks every prompt again. The kept values go in as --promptString
+# answers, so only the team choice is asked. CHEZMOI_SETUP_TEAMS_ANSWER (a/b)
+# answers it for tests.
+cmd_teams() {
+  case "${1:-}" in
+    "") ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  interactive || { echo "chezmoi-setup: teams needs a terminal. Run \"chezmoi setup teams\" in one." >&2; exit 2; }
+  local data args=() rc=0 f
+  command -v jq >/dev/null 2>&1 || die "jq not found. Run chezmoi apply first, it installs jq through Devbox."
+  data="$(chezmoi data --format json)" || die "chezmoi data failed"
+  for f in firstname email; do
+    [ -n "$(jq -r --arg k "$f" '.[$k] // ""' <<<"$data")" ] || die "no $f in the chezmoi config. Run chezmoi init first."
+  done
+  for f in "First name:firstname" "Last name:lastname" "Email address:email" \
+           "URL of your personal dotfiles repo (leave empty to skip):personal_repo_url"; do
+    args+=(--promptString "${f%:*}=$(jq -r --arg k "${f##*:}" '.[$k] // ""' <<<"$data")")
+  done
+  [ -z "${CHEZMOI_SETUP_TEAMS_ANSWER:-}" ] || args+=(--promptMultichoice "Teams=$CHEZMOI_SETUP_TEAMS_ANSWER")
+  chezmoi init --prompt "${args[@]}" || exit "$?"
+  chezmoi apply || rc=$?
+  exit "$rc"
+}
+
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  teams) shift; cmd_teams "$@" ;;
+  ssh) shift; cmd_ssh "$@" ;;
+  update) shift; cmd_update "$@" ;;
+  *) usage >&2; exit 2 ;;
+esac

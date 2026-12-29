@@ -1,0 +1,65 @@
+{{- $c := includeTemplate "teams-closure" . | fromJson -}}
+#!/bin/bash
+# Applies the selected teams (picks plus requires closure) from the working tree:
+# each team's home/ with its own chezmoi state, and its Brewfile on macOS when it changed.
+# A failing team does not stop the others. Its hash and list entry are not stored, so the next apply retries it.
+set -o pipefail
+
+WT={{ .chezmoi.workingTree | squote }}
+CHEZMOI="${CHEZMOI_EXECUTABLE:-chezmoi}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/orgavision-dev"
+TEAMS=(
+{{- range $c.teams }}
+  {{ printf "%s %s" .id .dir | squote }}
+{{- end }}
+)
+{{- range $c.unknown }}
+echo {{ printf "NOTE: unknown team %s skipped (not in teams/teams.yaml)." . | squote }}
+{{- end }}
+
+[ "${#TEAMS[@]}" -gt 0 ] || exit 0
+
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+join() { local IFS=,; echo "$*" | sed 's/,/, /g'; }
+
+ALL=()
+for t in "${TEAMS[@]}"; do ALL+=("${t%% *}"); done
+LIST="$(join "${ALL[@]}")"
+[ "$LIST" = "$(cat "$STATE_DIR/teams" 2>/dev/null || true)" ] || echo "Teams: $LIST"
+
+OK=()
+FAILED=()
+for t in "${TEAMS[@]}"; do
+  id="${t%% *}"
+  dir="${t#* }"
+  src="$WT/teams/$dir"
+  if [ -d "$src/home" ] \
+    && ! "$CHEZMOI" apply --source "$src/home" --persistent-state "$HOME/.config/chezmoi/chezmoistate-team-$id.boltdb"; then
+    FAILED+=("$id")
+    continue
+  fi
+  if [ "$(uname)" = Darwin ] && [ -f "$src/Brewfile" ]; then
+    hashfile="$STATE_DIR/team-$id-brewfile.sha256"
+    hash="$(sha < "$src/Brewfile" | cut -d' ' -f1)"
+    if [ "$hash" != "$(cat "$hashfile" 2>/dev/null || true)" ]; then
+      command -v brew >/dev/null 2>&1 || eval "$(/opt/homebrew/bin/brew shellenv)"
+      if brew bundle install --file "$src/Brewfile"; then
+        mkdir -p "$STATE_DIR"
+        printf '%s\n' "$hash" > "$hashfile"
+      else
+        FAILED+=("$id")
+        continue
+      fi
+    fi
+  fi
+  OK+=("$id")
+done
+
+mkdir -p "$STATE_DIR"
+if [ "${#FAILED[@]}" -eq 0 ]; then
+  printf '%s\n' "$LIST" > "$STATE_DIR/teams"
+  exit 0
+fi
+[ "${#OK[@]}" -eq 0 ] || printf '%s\n' "$(join "${OK[@]}")" > "$STATE_DIR/teams"
+echo "ERROR: teams failed: $(join "${FAILED[@]}"). Fix them, then run chezmoi apply again." >&2
+exit 1

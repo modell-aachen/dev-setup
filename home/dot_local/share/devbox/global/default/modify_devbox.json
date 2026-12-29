@@ -1,0 +1,30 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- /* Includes the company plugin and the selected teams' plugins and keeps every other key. The old merged company packages go from a packages array (exact match). Invalid JSON makes fromJsonc fail (comments and trailing commas are accepted), so chezmoi aborts and leaves the file untouched. */ -}}
+{{- $wt := .chezmoi.workingTree -}}
+{{- $mine := list (printf "path:%s/devbox/plugin.json" $wt) -}}
+{{- $c := includeTemplate "teams-closure" . | fromJson -}}
+{{- range $c.teams -}}
+{{-   $p := printf "%s/teams/%s/plugin.json" $wt .dir -}}
+{{-   if stat $p }}{{ $mine = append $mine (printf "path:%s" $p) }}{{ end -}}
+{{- end -}}
+{{- $old := list "git@latest" "git-lfs@latest" "azure-cli@latest" "glab@latest" "graphviz@latest" "jq@latest" "_1password-cli@latest" "gh@latest" -}}
+{{- $stdin := .chezmoi.stdin | trim -}}
+{{- $d := dict -}}
+{{- if ne $stdin "" -}}{{- $d = fromJsonc $stdin -}}{{- end -}}
+{{- if not (kindIs "map" $d) -}}{{- fail "devbox.json: top level is not a JSON object" -}}{{- end -}}
+{{- if and (hasKey $d "packages") (not (kindIs "slice" $d.packages)) -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $inc := list -}}
+{{- range (dig "include" list $d) -}}
+{{-   if not (or (regexMatch `^path:.*/devbox/plugin\.json$` .) (regexMatch `^path:.*/teams/.+/plugin\.json$` .)) }}{{ $inc = append $inc . }}{{ end -}}
+{{- end -}}
+{{- $pkgs := list -}}
+{{- range (dig "packages" list $d) -}}{{- if not (has . $old) }}{{ $pkgs = append $pkgs . }}{{ end -}}{{- end -}}
+{{- if eq $stdin "" -}}
+{{- $d = dict "$schema" "https://raw.githubusercontent.com/jetify-com/devbox/main/.schema/devbox.schema.json" "shell" (dict "init_hook" (list) "scripts" (dict)) -}}
+{{- end -}}
+{{- $_ := set $d "include" (concat $inc $mine) -}}
+{{- $_ := set $d "packages" $pkgs -}}
+{{- $d | toPrettyJson -}}
+{{ end -}}

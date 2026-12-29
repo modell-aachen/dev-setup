@@ -1,0 +1,16 @@
+{
+  "name": "orgavision-dev",
+  "owner": {
+    "name": "Ariadne"
+  },
+  "metadata": {
+    "description": "Claude Code plugins for orgavision.dev developers"
+  },
+  "plugins": [
+    {
+      "name": "orgavision-migration",
+      "source": "./plugins/orgavision-migration",
+      "description": "Guided migration from the old orgavision.dev setup to chezmoi, Devbox and 1Password"
+    }
+  ]
+}

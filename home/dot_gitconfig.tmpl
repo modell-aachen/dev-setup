@@ -1,0 +1,18 @@
+[user]
+    name = {{ .firstname }} {{ .lastname }}
+    email = {{ .email }}
+[init]
+    defaultBranch = main
+# git-lfs by absolute path: git also runs filters from processes without the
+# Devbox PATH, such as brew bundle, IDEs and scripts.
+[filter "lfs"]
+    clean = '{{ .chezmoi.homeDir }}/.local/share/devbox/global/default/.devbox/nix/profile/default/bin/git-lfs' clean -- %f
+    smudge = '{{ .chezmoi.homeDir }}/.local/share/devbox/global/default/.devbox/nix/profile/default/bin/git-lfs' smudge -- %f
+    process = '{{ .chezmoi.homeDir }}/.local/share/devbox/global/default/.devbox/nix/profile/default/bin/git-lfs' filter-process
+    required = true
+# gh by absolute path: brew bundle runs git with PATH=/usr/bin:/bin:..., where
+# the bare `gh` that gh auth setup-git writes is not found. The empty helper
+# drops helpers set earlier, such as that one in ~/.config/git/config.
+[credential "https://github.com"]
+    helper =
+    helper = !'{{ .chezmoi.homeDir }}/.local/share/devbox/global/default/.devbox/nix/profile/default/bin/gh' auth git-credential

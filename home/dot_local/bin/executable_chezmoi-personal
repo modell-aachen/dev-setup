@@ -1,0 +1,70 @@
+#!/bin/sh
+# Managed by the orgavision.dev company repo. Helper for personal dotfiles.
+# Also runs as `chezmoi personal <subcommand>` (chezmoi finds chezmoi-<name> on PATH).
+#
+# Usage: chezmoi-personal init <dir>
+#   init  create an empty personal-repo skeleton in <dir> (missing or empty):
+#         .chezmoiroot, home/.keep, personal-packages.json, Brewfile.personal
+#         (macOS only), one git commit on branch main.
+# Never touches ~/.config/chezmoi/chezmoi.toml, never runs `chezmoi apply`,
+# never pushes.
+set -eu
+
+usage() {
+  cat <<'USAGE'
+Usage: chezmoi-personal <subcommand> [args]
+
+Subcommands:
+  init <dir>   create an empty personal-repo skeleton in <dir>
+USAGE
+}
+
+cmd_init() {
+  case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+  esac
+  [ "$#" -eq 1 ] || { usage >&2; exit 2; }
+  dir="$1"
+  command -v git >/dev/null 2>&1 || { echo "chezmoi-personal: git not found" >&2; exit 1; }
+  if [ -e "$dir" ] && [ ! -d "$dir" ]; then
+    echo "chezmoi-personal: $dir is a file" >&2; exit 1
+  fi
+  if [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
+    echo "chezmoi-personal: $dir is not empty" >&2; exit 1
+  fi
+  mkdir -p "$dir"
+  abs="$(cd "$dir" && pwd -P)"
+  cd "$abs"
+
+  mkdir home
+  : > home/.keep
+  echo home > .chezmoiroot
+  echo '{"packages": []}' > personal-packages.json
+  if [ "$(uname)" = Darwin ]; then
+    cat > Brewfile.personal <<'BREW'
+# Personal Homebrew packages, installed on top of the company Brewfile.
+# Example:
+# cask "firefox"
+BREW
+  fi
+
+  git init -q -b main
+  git add -A
+  git commit -q -m "Personal dotfiles skeleton"
+
+  cat <<EOF2
+Created personal repo skeleton: $abs
+
+Next steps:
+1. Set personal_repo_url = "$abs" in ~/.config/chezmoi/chezmoi.toml (under [data]).
+2. Run: chezmoi apply
+See docs/customizing.md in the company repo.
+EOF2
+}
+
+case "${1:-}" in
+  init) shift; cmd_init "$@" ;;
+  -h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

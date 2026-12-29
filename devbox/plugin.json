@@ -1,0 +1,14 @@
+{
+  "name": "dev-setup",
+  "version": "0.0.1",
+  "packages": [
+    "git@latest",
+    "git-lfs@latest",
+    "azure-cli@latest",
+    "glab@latest",
+    "graphviz@latest",
+    "jq@latest",
+    "_1password-cli@latest",
+    "gh@latest"
+  ]
+}

@@ -1,0 +1,90 @@
+#!/bin/bash
+# Re-run when the company tool definitions change:
+# devbox plugin hash: {{ include (joinPath .chezmoi.workingTree "devbox/plugin.json") | sha256sum }}
+{{- $c := includeTemplate "teams-closure" . | fromJson }}
+{{- range $c.teams }}
+{{-   $p := joinPath $.chezmoi.workingTree "teams" .dir "plugin.json" }}
+{{-   if stat $p }}
+# team {{ .id }} plugin hash: {{ include $p | sha256sum }}
+{{-   end }}
+{{- end }}
+# Brewfile hash:    {{ include "dot_config/homebrew/Brewfile" | sha256sum }}
+set -eo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+
+# --- Devbox tools (cross-platform) ---
+eval "$(devbox global shellenv 2>/dev/null)" || true
+devbox global install
+
+# --- Claude Code (cross-platform, native installer, updates itself) ---
+# command -v also finds ~/.local/bin/claude, the installer's target (PATH above)
+if ! command -v claude >/dev/null 2>&1; then
+  curl -fsSL https://claude.ai/install.sh | bash
+fi
+
+# --- macOS: Rosetta, Homebrew, casks ---
+if [[ "$(uname)" == "Darwin" ]]; then
+  if [[ "$(uname -m)" == "arm64" ]] \
+     && ! /usr/sbin/pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1; then
+    sudo softwareupdate --install-rosetta --agree-to-license
+  fi
+
+  if ! command -v brew >/dev/null 2>&1; then
+    NONINTERACTIVE=1 /bin/bash -c \
+      "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  fi
+  eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null)" || true
+
+  brew update
+  brew bundle install --file "$HOME/.config/homebrew/Brewfile"
+fi
+
+# --- Linux: Docker, IntelliJ, 1Password desktop ---
+if [[ "$(uname)" == "Linux" ]]; then
+  # Docker Engine (official apt repo). Checks the packages: a docker on PATH
+  # can come from docker.io or snap, without the compose plugin.
+  if ! dpkg -s docker-ce docker-compose-plugin >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y ca-certificates curl gnupg lsb-release
+    sudo install -m 0755 -d /etc/apt/keyrings
+    sudo rm -f /etc/apt/keyrings/docker.gpg
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+      | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    sudo chmod a+r /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" \
+      | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+    sudo apt-get update
+    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  fi
+  sudo systemctl enable --now docker.service containerd.service || true
+  sudo groupadd -f docker
+  if ! id -nG "$USER" | grep -qw docker; then
+    sudo usermod -aG docker "$USER"
+    echo "NOTE: '$USER' was added to the 'docker' group — please log out/in or reboot."
+  fi
+
+  # IntelliJ IDEA (snap) + lib required by IntelliJ
+  if ! snap list intellij-idea >/dev/null 2>&1; then
+    sudo apt-get install -y libxss1
+    sudo snap install intellij-idea --classic
+  fi
+
+  # 1Password desktop app (prerequisite for the SSH agent)
+  if ! command -v 1password >/dev/null 2>&1 || ! dpkg -s 1password-cli >/dev/null 2>&1; then
+    curl -sS https://downloads.1password.com/linux/keys/1password.asc \
+      | sudo gpg --yes --dearmor --output /usr/share/keyrings/1password-archive-keyring.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/1password-archive-keyring.gpg] https://downloads.1password.com/linux/debian/$(dpkg --print-architecture) stable main" \
+      | sudo tee /etc/apt/sources.list.d/1password.list >/dev/null
+    # Lets debsig-verify check the package signatures, as 1Password's install docs do
+    sudo mkdir -p /etc/debsig/policies/AC2D62742012EA22
+    curl -sS https://downloads.1password.com/linux/debian/debsig/1password.pol \
+      | sudo tee /etc/debsig/policies/AC2D62742012EA22/1password.pol >/dev/null
+    sudo mkdir -p /usr/share/debsig/keyrings/AC2D62742012EA22
+    curl -sS https://downloads.1password.com/linux/keys/1password.asc \
+      | sudo gpg --yes --dearmor --output /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+    sudo apt-get update
+    # 1password-cli carries the setgid group the CLI integration needs; the Devbox op cannot
+    sudo apt-get install -y 1password 1password-cli
+  fi
+fi

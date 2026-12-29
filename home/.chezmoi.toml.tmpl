@@ -1,0 +1,33 @@
+{{- /* A $USER of the form first.last gives the name defaults, as in the old setup. */ -}}
+{{- $user := env "USER" -}}
+{{- $firstname := "" -}}
+{{- $lastname := "" -}}
+{{- if regexMatch "^[^.]+\\.[^.]+$" $user -}}
+{{-   $parts := splitList "." $user -}}
+{{-   $firstname = promptStringOnce . "firstname" "First name" (index $parts 0 | lower | title) -}}
+{{-   $lastname = promptStringOnce . "lastname" "Last name" (index $parts 1 | lower | title) -}}
+{{- else -}}
+{{-   $firstname = promptStringOnce . "firstname" "First name" -}}
+{{-   $lastname = promptStringOnce . "lastname" "Last name" -}}
+{{- end -}}
+{{- $defaultEmail := printf "%s.%s@ariadne.io" (lower $firstname) (lower $lastname) -}}
+{{- $email := promptStringOnce . "email" "Email address" $defaultEmail -}}
+{{- $personalRepo := promptStringOnce . "personal_repo_url" "URL of your personal dotfiles repo (leave empty to skip)" "" -}}
+{{- $m := (include (joinPath .chezmoi.workingTree "teams/teams.yaml") | fromYaml).teams | default dict -}}
+{{- /* promptMultichoiceOnce wants []interface{}, so the ids are appended one by one. */ -}}
+{{- $ids := list -}}
+{{- range keys $m | sortAlpha }}{{ $ids = append $ids . }}{{ end -}}
+{{- $teams := list -}}
+{{- if $ids -}}
+{{-   $default := list -}}
+{{-   range (dig "teams" list .) -}}
+{{-     if has . $ids }}{{ $default = append $default . }}{{ end -}}
+{{-   end -}}
+{{-   $teams = promptMultichoiceOnce . "teams" "Teams" $ids $default -}}
+{{- end -}}
+[data]
+    firstname = {{ $firstname | quote }}
+    lastname = {{ $lastname | quote }}
+    email = {{ $email | quote }}
+    personal_repo_url = {{ $personalRepo | quote }}
+    teams = {{ $teams | toJson }}

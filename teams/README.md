@@ -1,0 +1,162 @@
+# Teams
+
+A team adds its own dotfiles, Devbox packages and Homebrew apps on top of the
+company setup. Developers pick their teams once. `chezmoi apply` then applies
+them. Add a team here without touching `home/`.
+
+## Layout
+
+One directory per team, anywhere under `teams/`:
+
+```
+teams/
+  teams.yaml            mapping: id to directory and requires
+  <dir>/
+    home/               chezmoi source, applied to ~ (optional)
+    plugin.json         Devbox plugin with the team's packages (optional)
+    Brewfile            macOS apps, run with brew bundle (optional)
+    README.md           what the team adds (optional)
+```
+
+## Mapping
+
+`teams/teams.yaml` is the only list of teams. The key is the team id and must
+match `^[a-z0-9-]+$`.
+
+```yaml
+teams:
+  base:  {dir: base}
+  alpha: {dir: grp/alpha, requires: [base]}
+```
+
+1. `dir`: path relative to `teams/`. It must exist and stay inside `teams/`.
+2. `requires`: ids of other teams. Picking `alpha` also applies `base`.
+   Cycles are fine, the closure ends.
+3. The committed file is `teams: {}`. With no teams, nothing is asked and
+   nothing is applied.
+
+## Selection
+
+1. `chezmoi init` asks the prompt `Teams` and stores the picks in
+   `~/.config/chezmoi/chezmoi.toml` under `[data] teams`.
+2. `chezmoi setup teams` asks again and runs `chezmoi apply` itself. It reads
+   `teams/teams.yaml` from the chezmoi checkout (`chezmoi source-path`). A
+   team added in another clone shows up only after it is merged and
+   `chezmoi update` ran.
+3. A picked id that left the mapping prints a NOTE and is skipped.
+4. Deselecting a team removes only its Devbox packages, because its
+   plugin include goes on the next apply. Its dotfiles and Homebrew entries
+   stay on the machine.
+
+## What `chezmoi apply` does per team
+
+Required teams are applied first. A team comes after every team it requires,
+ties by id, and a cycle keeps id order.
+
+1. Applies `teams/<dir>/home` with its own state file
+   `~/.config/chezmoi/chezmoistate-team-<id>.boltdb`.
+2. Includes `teams/<dir>/plugin.json` in the global `devbox.json`.
+3. Runs `brew bundle` on macOS for `teams/<dir>/Brewfile` when its hash changed.
+4. Prints a `Teams:` line when the list changed. A failed team prints an
+   ERROR naming it and the apply exits 1.
+
+## Drop-ins
+
+A team must not own the shared config files. Each tool reads one directory
+that the company setup includes, and the team adds one file there. The file
+name is exact: the team id plus the extension. One file per team and tool.
+
+| Tool | Path in `teams/<dir>/home` | Target on the machine |
+| --- | --- | --- |
+| zsh and bash | `dot_config/shell/conf.d/<id>.sh` | `~/.config/shell/conf.d/<id>.sh` |
+| fish | `dot_config/fish/conf.d/<id>.fish` | `~/.config/fish/conf.d/<id>.fish` |
+| ssh | `private_dot_ssh/config.d/<id>` | `~/.ssh/config.d/<id>` |
+| gradle | `dot_gradle/init.d/<id>.init.gradle.kts` | `~/.gradle/init.d/<id>.init.gradle.kts` |
+
+The `private_` prefix is required for ssh. `dot_ssh` would set `~/.ssh` to
+0755.
+
+Forbidden targets, because a drop-in exists for each: `.zshenv`, `.zshrc`,
+`.zprofile`, `.bashrc`, `.bash_profile`, `.profile`,
+`.config/fish/config.fish`, `.ssh/config`, `.gradle/init.gradle`,
+`.gradle/init.gradle.kts`, `.claude/settings.json`.
+
+## Shell snippets
+
+1. POSIX sh only. zsh and bash source the same file. fish does not.
+2. Fast. Every new shell runs it.
+3. silent: no output, so no-tty tools and scripts see nothing.
+4. Brace every variable before a colon: `${VAR}:x`, never `$VAR:x`.
+   The zsh loader sources snippets in sh emulation. Plain zsh reads
+   `$VAR:a` as a path modifier, so braces keep a snippet correct when someone
+   sources it by hand.
+5. Tools come from `plugin.json`, not from a `PATH` edit. macOS `path_helper`
+   reorders `PATH` in login shells.
+
+## Devbox plugins
+
+1. `plugin.json` needs `name` and `packages`.
+2. Packages only. Environment variables and shell settings go into drop-ins,
+   because plugin `env` and `init_hook` reach neither fish nor non-interactive
+   shells.
+
+## Claude plugins
+
+`~/.claude/settings.json` is one shared file, so a team cannot ship its own
+copy. Install the team's plugins from a `run_onchange_` script in
+`teams/<dir>/home`.
+
+## Secrets
+
+The repo will be public. Team directories hold no secrets. A template reads
+them with `op` at apply time.
+
+## What CI checks
+
+`./check-teams.sh .` runs in `./lint.sh` and fails on:
+
+1. An invalid id, an unknown `requires`, a missing `dir` or a `dir` outside
+   `teams/`.
+2. Two sources, from `home/` or any team, that write the same target. OS
+   rules in `.chezmoiignore` do not hide a clash.
+3. A drop-in with a wrong name, or a forbidden target.
+   `exact_` or `remove_` in a source path and a `.chezmoiremove` file are
+   not allowed at any depth, because they delete files outside the team's
+   targets. `.chezmoiexternal*` and `.chezmoiroot` are not allowed either,
+   because an external can write any target and skip these checks. A
+   `dot_ssh` without `private_` is not allowed.
+   A team source that `chezmoi managed` cannot read fails too.
+   A `teams.yaml` entry with a wrong type (for example `requires: base`) fails.
+4. A shell snippet in `.config/shell/conf.d` that fails `bash -n` or
+   shellcheck (`-s sh`). Fish, ssh and gradle drop-ins get no syntax check.
+5. A `plugin.json` without `name` or `packages`.
+
+## Add a team
+
+Example: team `data`, requires `base`.
+
+1. Add it to `teams/teams.yaml`:
+
+   ```yaml
+   teams:
+     base: {dir: base}
+     data: {dir: data, requires: [base]}
+   ```
+
+2. Create the directory and one snippet:
+
+   ```bash
+   mkdir -p teams/data/home/dot_config/shell/conf.d
+   printf 'export DATA_HOME="${HOME}/data"\n' \
+     > teams/data/home/dot_config/shell/conf.d/data.sh
+   ```
+
+3. Add packages in `teams/data/plugin.json`:
+
+   ```json
+   {"name": "data", "version": "0.0.1", "packages": ["duckdb@latest"]}
+   ```
+
+4. Check: `./check-teams.sh .`
+5. After the team is merged and `chezmoi update` ran, pick it with
+   `chezmoi setup teams`. That also applies it.

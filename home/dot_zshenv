@@ -1,0 +1,73 @@
+# Managed by the orgavision.dev company repo (chezmoi). Personal zsh config
+# (aliases, prompt, ...) belongs in your personal repo's .zshrc; this file only
+# wires up PATH so the base setup works without a personal repo. .zshenv is the
+# canonical, always-sourced place for PATH in zsh.
+
+# Homebrew (macOS) and the Devbox global tools for every zsh, IDEs and scripts
+# included. Skipped only when already in front of /usr/bin: macOS path_helper
+# moves entries behind it. The interactive block below adds the rest of
+# `devbox global shellenv`.
+if [[ -x /opt/homebrew/bin/brew ]]; then
+  case ":$PATH:" in
+    *":/opt/homebrew/bin:"*":/usr/bin:"*) ;;
+    *) eval "$(/opt/homebrew/bin/brew shellenv)" ;;
+  esac
+fi
+case ":$PATH:" in
+  *":$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:"*":/usr/bin:"*) ;;
+  *) export PATH="$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin:$PATH" ;;
+esac
+
+# ~/.local/bin — where chezmoi, devbox and your own scripts live.
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+
+# Team snippets (POSIX sh) from ~/.config/shell/conf.d/*.sh, after the PATH
+# lines so they see the Devbox tools. Silent when the directory is missing.
+for __f in "$HOME"/.config/shell/conf.d/*.sh(N); do
+  [[ -r $__f ]] && emulate sh -c '. "$__f"'
+done
+unset __f
+
+# Interactive shells only.
+if [[ -o interactive ]]; then
+  # Devbox global tools (shellenv is not free; child processes inherit PATH
+  # from the interactive parent anyway).
+  if command -v devbox >/dev/null 2>&1; then
+    eval "$(devbox global shellenv 2>/dev/null)" || true
+  fi
+
+  # macOS login shells: /etc/zprofile runs path_helper after this file, which
+  # moves the entries above behind /usr/bin. Before the first prompt, put them
+  # back in front of the system directories.
+  if [[ -o login && -x /usr/libexec/path_helper ]]; then
+    __orgavision_path_fix() {
+      local -a ours=("$HOME/.local/bin"
+        "$HOME/.local/share/devbox/global/default/.devbox/nix/profile/default/bin"
+        /opt/homebrew/bin /opt/homebrew/sbin)
+      ours=(${ours:*path})
+      path=(${path:|ours})
+      local i=${path[(i)/usr/local/bin]}
+      path[i,i-1]=($ours)
+      precmd_functions=(${precmd_functions:#__orgavision_path_fix})
+      unfunction __orgavision_path_fix
+    }
+    precmd_functions+=(__orgavision_path_fix)
+  fi
+
+  # git clone target shim: redirect `git clone <url>` into ~/dev when you don't
+  # pass a destination yourself.
+  git() {
+    if [ "${1:-}" = clone ]; then
+      local __t
+      __t=$("$HOME/.local/bin/orgavision-clone-target" "$@" 2>/dev/null) || true
+      if [ -n "$__t" ]; then
+        command git "$@" "$__t"
+        return
+      fi
+    fi
+    command git "$@"
+  }
+fi

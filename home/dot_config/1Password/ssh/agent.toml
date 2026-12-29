@@ -1,0 +1,4 @@
+# Which 1Password keys the SSH agent offers.
+# Adjust "vault" to the actual vault name if needed.
+[[ssh-keys]]
+vault = "Employee"
