@@ -1,5 +1,8 @@
 #!/bin/bash
 set -eo pipefail
+# The checks use temporary HOMEs. chezmoi and fish prefer XDG_* over HOME, and
+# GitHub runners set XDG_CONFIG_HOME, so a set XDG_* bypasses the temporary HOME.
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 
 CHEZMOI="${CHEZMOI:-chezmoi}"
 SRC="$PWD/home"
