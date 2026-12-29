@@ -1366,6 +1366,7 @@ want_repos() { # DIR PATH...
 }
 want_repos ov/devstack dev/dev-stack
 want_repos ov/core-frontend core/backend-team/backend core/frontend-team/frontend shared/frontend/components shared/frontend/app-icons
+want_repos im/backend issue-management/backend issue-management/rest-api-definition issue-management/backend-team/orgavision-rest-api-definition issue-management/e2e-tests
 [ "$(trepos ariadne/devstack)" = "git@github.com:modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib " ] || { echo "FAIL repos: ariadne/devstack must clone QwikiContrib to ~/qwiki-repos/QwikiContrib" >&2; exit 1; }
 for d in ov/devstack ov/core-frontend im/backend im/frontend ariadne/devstack; do
   [ -f "teams/$d/README.md" ] || { echo "FAIL repos: teams/$d/README.md missing" >&2; exit 1; }

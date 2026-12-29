@@ -1,0 +1,4 @@
+git@gitlab.com:orgavision/issue-management/backend.git
+git@gitlab.com:orgavision/issue-management/rest-api-definition.git
+git@gitlab.com:orgavision/issue-management/backend-team/orgavision-rest-api-definition.git
+git@gitlab.com:orgavision/issue-management/e2e-tests.git

@@ -6,3 +6,5 @@ teams:
   # Orgavision core.
   ov-core-backend:  {dir: ov/core-backend, requires: [ov-devstack, ov-nexus]}
   ov-core-frontend: {dir: ov/core-frontend, requires: [ov-devstack, ov-nexus]}
+  # IM.
+  im-backend:       {dir: im/backend, requires: [ov-devstack, ariadne-devstack, ov-nexus]}
