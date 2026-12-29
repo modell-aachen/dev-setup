@@ -1238,6 +1238,7 @@ want_repos() { # DIR PATH...
   d=$1; shift; w=""; for r in "$@"; do w="$w$G/$r.git "; done
   [ "$(trepos "$d")" = "$w" ] || { echo "FAIL repos: teams/$d/repos is '$(trepos "$d")', wanted '$w'" >&2; exit 1; }
 }
+want_repos ov/devstack dev/dev-stack
 for d in ov/devstack ov/core-frontend im/backend im/frontend ariadne/devstack; do
   [ -f "teams/$d/README.md" ] || { echo "FAIL repos: teams/$d/README.md missing" >&2; exit 1; }
 done
