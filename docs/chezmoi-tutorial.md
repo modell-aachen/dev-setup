@@ -94,7 +94,7 @@ flowchart TD
    | `~/.gitconfig` | `~/.config/git/config`, git reads both ([Git settings](customizing.md#git-settings)) |
    | `~/.ssh/config` | `~/.ssh/config.d/<name>`, included first ([SSH hosts](customizing.md#ssh-hosts)) |
    | `~/.zshenv` | `~/.zshrc` ([Shell config](customizing.md#shell-config)) |
-   | `~/.config/fish/conf.d/00-orgavision-path.fish` | your own file in `~/.config/fish/conf.d/` |
+   | `~/.config/fish/conf.d/00-ariadne-path.fish` | your own file in `~/.config/fish/conf.d/` |
 
 3. Every developer needs it: change the source in this repo and open an MR.
    `chezmoi cd` opens a shell in the source directory. See

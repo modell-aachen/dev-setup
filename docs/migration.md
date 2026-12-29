@@ -72,7 +72,7 @@ from the templates in this repo — replacing whatever is there today:
 | `~/.ssh/known_hosts_company` | `home/private_dot_ssh/known_hosts_company` | pre-seeded host keys; `~/.ssh/known_hosts` stays yours and ssh writes new keys there |
 | `~/.config/1Password/ssh/agent.toml` | `home/dot_config/1Password/ssh/agent.toml` | which 1Password vault the agent offers keys from |
 | `~/.zshenv` | `home/dot_zshenv` | puts `~/.local/bin` + Devbox tools on PATH (zsh) |
-| `~/.config/fish/conf.d/00-orgavision-path.fish` | same-named source | puts `~/.local/bin` + Devbox tools on PATH (fish) |
+| `~/.config/fish/conf.d/00-ariadne-path.fish` | same-named source | puts `~/.local/bin` + Devbox tools on PATH (fish) |
 
 For **bash** the setup does *not* overwrite `~/.bashrc`; it appends a single
 clearly-marked, idempotent block (see step 3).
@@ -141,7 +141,7 @@ zsh and fish** automatically. After `chezmoi apply`, open a new shell and
 | Shell | Managed file | Mechanism |
 |---|---|---|
 | zsh | `home/dot_zshenv` → `~/.zshenv` | prepends Homebrew, the Devbox tools and `~/.local/bin`; runs `eval "$(devbox global shellenv --init-hook)"` in interactive shells |
-| fish | `home/dot_config/fish/conf.d/00-orgavision-path.fish` | `fish_add_path`; interactive shells export `SHELL` as the fish path, so devbox prints fish syntax, and source `devbox global shellenv --init-hook` |
+| fish | `home/dot_config/fish/conf.d/00-ariadne-path.fish` | `fish_add_path`; interactive shells export `SHELL` as the fish path, so devbox prints fish syntax, and source `devbox global shellenv --init-hook` |
 | bash | `home/run_onchange_ensure-bash-path.sh.tmpl` | maintains a marked, idempotent block in `~/.bashrc` |
 
 Three mechanisms, one reason: zsh (`.zshenv`) and fish (`conf.d`) have a config

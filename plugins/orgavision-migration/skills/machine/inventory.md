@@ -57,7 +57,7 @@ A global `core.hooksPath` makes git ignore `.git/hooks/` in every repo. Hooks th
 2. `~/.ssh/config`: replaced. The old one is `REAL/.ssh/config` behind the `~/.ssh` symlink. Own hosts go to `~/.ssh/config.d/hosts`.
 3. `~/.ssh/known_hosts_company`: new. `~/.ssh/known_hosts` stays the user's.
 4. `~/.zshenv`: replaced. Own lines go to `~/.zshrc`.
-5. `~/.config/fish/conf.d/00-orgavision-path.fish`: new. Replaces the old `fish_add_path -U` entries.
+5. `~/.config/fish/conf.d/00-ariadne-path.fish`: new. Replaces the old `fish_add_path -U` entries.
 6. `~/.config/fish/conf.d/10-orgavision-git.fish`: new. The `git clone` shim.
 7. `~/.config/1Password/ssh/agent.toml`: replaced. Offers keys from vault `Employee`.
 8. `~/.config/homebrew/Brewfile`: replaced. The company Mac apps.

@@ -145,7 +145,7 @@ cd - >/dev/null
 echo "== render managed/static target files =="
 for target in .gitconfig .ssh/config .ssh/known_hosts_company \
               .zshenv \
-              .config/fish/conf.d/00-orgavision-path.fish \
+              .config/fish/conf.d/00-ariadne-path.fish \
               .config/fish/conf.d/10-orgavision-git.fish \
               .local/bin/orgavision-clone-target \
               .local/bin/chezmoi-personal \
@@ -156,6 +156,14 @@ for target in .gitconfig .ssh/config .ssh/known_hosts_company \
   echo "-- $target"
   HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/$target" >/dev/null
 done
+
+echo "== renamed company files are removed =="
+# Machines set up before the rename still have the old file, and fish would load both.
+OLDF="$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+mkdir -p "${OLDF%/*}" && echo old > "$OLDF"
+RM_OUT="$(HOME="$CT_HOME" "$CHEZMOI" apply --source "$PWD" --force --exclude scripts "$OLDF" 2>&1)" || true
+[ ! -e "$OLDF" ] || { echo "FAIL: apply keeps $OLDF: $RM_OUT" >&2; exit 1; }
+rm -rf "$CT_HOME/.config/fish" "$CT_HOME/.config/chezmoi/chezmoistate.boltdb"
 
 echo "== devbox.json merge =="
 DB="$CT_HOME/.local/share/devbox/global/default/devbox.json"
@@ -263,7 +271,7 @@ lfsgit add a.bin
 lfsgit cat-file --filters :a.bin
 [ "$(cat "$CT_HOME/lfs-calls" 2>/dev/null)" = "$(printf 'filter-process\nclean\nsmudge')" ] \
   || { echo "FAIL: git-lfs filters do not reach the Devbox git-lfs" >&2; exit 1; }
-for f in home/dot_zshenv home/dot_config/fish/conf.d/00-orgavision-path.fish home/run_onchange_ensure-bash-path.sh.tmpl; do
+for f in home/dot_zshenv home/dot_config/fish/conf.d/00-ariadne-path.fish home/run_onchange_ensure-bash-path.sh.tmpl; do
   grep -qF '/opt/homebrew/bin/brew shellenv' "$f" || { echo "FAIL: $f lacks brew shellenv" >&2; exit 1; }
 done
 WANT=("$DBX_BIN")
@@ -295,8 +303,8 @@ if command -v zsh >/dev/null; then
   fi
 fi
 if command -v fish >/dev/null; then
-  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish" \
-    > "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish" \
+    > "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish"
   infront fish "$(command -v fish)" -c 'printf "%s\n" $PATH'
   infront "interactive fish" "$(command -v fish)" -ic 'printf "%s\n" $PATH'
 fi
@@ -369,8 +377,8 @@ if command -v zsh >/dev/null; then
   [ -z "$(dropzsh 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive zsh runs it"
 fi
 if command -v fish >/dev/null; then
-  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish" \
-    > "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish" \
+    > "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish"
   # Personal conf.d files such as atuin.fish sort after 10-orgavision-git.fish and need the hook's environment.
   echo 'set -g SEEN $DEVBOX_HOOK' > "$CT_HOME/.config/fish/conf.d/atuin.fish"
   # SHELL=/bin/zsh: fish started from zsh still gets fish syntax.
@@ -447,7 +455,7 @@ python3 -c "import tomllib, sys; c = tomllib.load(open('home/dot_config/1Passwor
 echo "== shell-config syntax (best effort) =="
 if command -v zsh >/dev/null; then zsh -n home/dot_zshenv && echo "zsh -n OK"; fi
 if command -v fish >/dev/null; then
-  fish -n home/dot_config/fish/conf.d/00-orgavision-path.fish
+  fish -n home/dot_config/fish/conf.d/00-ariadne-path.fish
   fish -n home/dot_config/fish/conf.d/10-orgavision-git.fish
   echo "fish -n OK"
 fi
