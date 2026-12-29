@@ -1149,6 +1149,75 @@ bash -n "$CS" || csfail "S12 bash -n"
 if command -v shellcheck >/dev/null; then shellcheck -S warning "$CS" || csfail "S12 shellcheck"; fi
 echo "chezmoi-setup OK"
 
+echo "== team ov-core-backend =="
+OVT=teams/ov/core-backend
+ovfail() { echo "FAIL team ov-core-backend: $*" >&2; exit 1; }
+OVD="$(mktemp -d "$TRB/ov.XXXXXX")"; mkdir -p "$OVD/bin" "$OVD/nobin"
+# stub git: "clones" the fixture $OV_FIXTURE as gradle-util.gitlab-ci.yml into the last argument and logs the call
+printf '#!/bin/sh\nfor a; do last="$a"; done\necho "git $*" >> "$OV_LOG"\nmkdir -p "$last"\ncp "$OV_FIXTURE" "$last/gradle-util.gitlab-ci.yml"\n' > "$OVD/bin/git"
+# stub claude: logs its arguments
+printf '#!/bin/sh\necho "claude $*" >> "$OV_LOG"\n' > "$OVD/bin/claude"
+chmod +x "$OVD/bin/git" "$OVD/bin/claude"
+export OV_LOG="$OVD/log" OV_FIXTURE="$OVD/fixture.yml"
+printf 'before:\n  script:\n    - cat > "$D/platform-cohesion.init.gradle.kts" <<'"'KOTLIN'"'\n      // line one\n      plugins {\n        id("x")\n      }\n      KOTLIN\n    - echo after\n' > "$OV_FIXTURE"
+# B1 body with 6 spaces removed lands in the new name, the old name goes
+mkdir -p "$OVD/h1/.gradle/init.d"; : > "$OVD/h1/.gradle/init.d/platform-cohesion.init.gradle.kts"
+: > "$OV_LOG"
+out="$(HOME="$OVD/h1" PATH="$OVD/bin:$PATH" sh "$OVT/home/run_onchange_gradle-init.sh" 2>&1)" || ovfail "B1 exit: $out"
+[ -z "$out" ] || ovfail "B1 output: $out"
+[ "$(cat "$OVD/h1/.gradle/init.d/ov-core-backend.init.gradle.kts")" = "$(printf '// line one\nplugins {\n  id("x")\n}')" ] || ovfail "B1 body: $(cat "$OVD/h1/.gradle/init.d/ov-core-backend.init.gradle.kts")"
+[ ! -e "$OVD/h1/.gradle/init.d/platform-cohesion.init.gradle.kts" ] || ovfail "B1 old file stays"
+grep -qF 'git@gitlab.com:orgavision/core/ci-templates.git' "$OV_LOG" || ovfail "B1 clone URL: $(cat "$OV_LOG")"
+# B2 no marker: exit 1, old file stays
+printf 'nothing here\n' > "$OV_FIXTURE"
+mkdir -p "$OVD/h2/.gradle/init.d"; : > "$OVD/h2/.gradle/init.d/platform-cohesion.init.gradle.kts"
+if HOME="$OVD/h2" PATH="$OVD/bin:$PATH" sh "$OVT/home/run_onchange_gradle-init.sh" >/dev/null 2>&1; then ovfail "B2 exit 0"; fi
+[ -e "$OVD/h2/.gradle/init.d/platform-cohesion.init.gradle.kts" ] && [ ! -e "$OVD/h2/.gradle/init.d/ov-core-backend.init.gradle.kts" ] || ovfail "B2 files changed"
+# B3 claude plugin: marketplace, install, autoUpdate true, other keys kept
+mkdir -p "$OVD/h3/.claude"
+printf '{"theme":"dark","extraKnownMarketplaces":{"orgavision":{"source":{"source":"git"}},"other":{"x":1}}}\n' > "$OVD/h3/.claude/settings.json"
+: > "$OV_LOG"
+out="$(HOME="$OVD/h3" CLAUDE_CONFIG_DIR= PATH="$OVD/bin:$PATH" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1)" || ovfail "B3 exit: $out"
+[ -z "$out" ] || ovfail "B3 output: $out"
+[ "$(cat "$OV_LOG")" = "$(printf 'claude plugin marketplace add git@gitlab.com:orgavision/dev/claude-plugins.git\nclaude plugin install core-be@orgavision')" ] || ovfail "B3 claude calls: $(cat "$OV_LOG")"
+[ "$(jq -c . "$OVD/h3/.claude/settings.json")" = '{"theme":"dark","extraKnownMarketplaces":{"orgavision":{"source":{"source":"git"},"autoUpdate":true},"other":{"x":1}}}' ] || ovfail "B3 settings: $(cat "$OVD/h3/.claude/settings.json")"
+# B4 no claude: NOTE, exit 0 (PATH has only the tools the script needs, no claude)
+mkdir -p "$OVD/h4"
+out="$(HOME="$OVD/h4" PATH="$OVD/nobin:/usr/bin:/bin" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1)" || ovfail "B4 exit: $out"
+case "$out" in "NOTE: claude is not on PATH, skipped the Claude Code plugins. After installing it, run: sh ~/.local/share/chezmoi/teams/ov/core-backend/home/run_onchange_claude-plugins.sh") ;; *) ovfail "B4 NOTE: $out";; esac
+# B4b no jq: own NOTE naming jq and the rerun command, exit 0, no claude call
+mkdir -p "$OVD/h4b" "$OVD/jqless"; ln -sf "$OVD/bin/claude" "$OVD/jqless/claude"
+for c in sh dirname mktemp cat rm; do ln -sf "$(command -v $c)" "$OVD/jqless/$c"; done
+: > "$OV_LOG"
+out="$(HOME="$OVD/h4b" PATH="$OVD/jqless" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1)" || ovfail "B4b exit: $out"
+case "$out" in "NOTE: jq is not on PATH, skipped the Claude Code plugins. After installing it, run: sh ~/.local/share/chezmoi/teams/ov/core-backend/home/run_onchange_claude-plugins.sh") ;; *) ovfail "B4b NOTE: $out";; esac
+! grep -q claude "$OV_LOG" || ovfail "B4b claude called"
+# B6 missing settings.json: NOTE on stderr, exit 0
+mkdir -p "$OVD/h6"
+out="$(HOME="$OVD/h6" CLAUDE_CONFIG_DIR= PATH="$OVD/bin:$PATH" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1 >/dev/null)" || ovfail "B6 exit: $out"
+case "$out" in NOTE:*settings.json*) ;; *) ovfail "B6 NOTE: $out";; esac
+[ ! -e "$OVD/h6/.claude/settings.json" ] || ovfail "B6 created settings.json"
+# B7 settings.json without the orgavision entry: NOTE on stderr, exit 0, file unchanged
+mkdir -p "$OVD/h7/.claude"
+printf '{"theme":"dark"}\n' > "$OVD/h7/.claude/settings.json"
+out="$(HOME="$OVD/h7" CLAUDE_CONFIG_DIR= PATH="$OVD/bin:$PATH" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1 >/dev/null)" || ovfail "B7 exit: $out"
+case "$out" in NOTE:*orgavision*) ;; *) ovfail "B7 NOTE: $out";; esac
+[ "$(cat "$OVD/h7/.claude/settings.json")" = '{"theme":"dark"}' ] || ovfail "B7 file changed"
+# B8 a failing marketplace add does not stop the plugin install
+mkdir -p "$OVD/bin8" "$OVD/h8/.claude"
+printf '#!/bin/sh\necho "claude $*" >> "$OV_LOG"\ncase "$*" in *"marketplace add"*) exit 1;; esac\n' > "$OVD/bin8/claude"; chmod +x "$OVD/bin8/claude"
+printf '{"extraKnownMarketplaces":{"orgavision":{}}}\n' > "$OVD/h8/.claude/settings.json"
+: > "$OV_LOG"
+out="$(HOME="$OVD/h8" CLAUDE_CONFIG_DIR= PATH="$OVD/bin8:$OVD/bin:$PATH" sh "$OVT/home/run_onchange_claude-plugins.sh" 2>&1)" || ovfail "B8 exit: $out"
+grep -qxF 'claude plugin install core-be@orgavision' "$OV_LOG" || ovfail "B8 no install: $(cat "$OV_LOG")"
+# B5 repos: exactly the 4 core backend repos, and check-teams accepts them
+[ "$(grep -v '^#' "$OVT/repos" | grep -v '^$')" = "$(printf 'git@gitlab.com:orgavision/core/backend-team/backend.git\ngit@gitlab.com:orgavision/core/backend-team/auth-proxy.git\ngit@gitlab.com:orgavision/core/backend-team/keycloak.git\ngit@gitlab.com:orgavision/core/operations-team/operations.git')" ] || ovfail "B5 repos: $(cat "$OVT/repos")"
+! grep -rq orgavision1 "$OVT" || ovfail "B5 orgavision1 present"
+mkteams <<<'teams:
+  ov-core-backend: {dir: ov/core-backend}'
+CHEZMOI="$CHEZMOI" ./check-teams.sh "$TR" || ovfail "B5 check-teams"
+echo "team ov-core-backend OK"
+
 echo "== run_after_00-ssh-access =="
 RA="$CST/ra"; mkdir -p "$RA/home/.local/bin"
 HOME="$CT_HOME" "$CHEZMOI" execute-template --source "$SRC" < home/run_after_00-ssh-access.sh.tmpl > "$RA/run.sh"
