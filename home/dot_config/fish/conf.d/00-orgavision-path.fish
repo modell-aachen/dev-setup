@@ -13,11 +13,14 @@ fish_add_path -g $HOME/.local/share/devbox/global/default/.devbox/nix/profile/de
 # -g keeps it session-scoped (no lingering universal fish_user_paths state).
 test -d $HOME/.local/bin; and fish_add_path -g $HOME/.local/bin
 
-# Devbox global tools (interactive only). `devbox global shellenv` emits
-# POSIX/bash syntax and has no native fish format, so we let bash evaluate it
-# and import only the resulting PATH into fish — robust to whatever devbox
-# emits (functions, exports, ...), unlike parsing the output in fish. One
-# fish_add_path --move call keeps bash's order; a call per entry reverses it.
+# Devbox global tools and the init hooks of the Devbox global plugins
+# (interactive only). devbox prints fish syntax only when SHELL names fish; a
+# fish started from zsh or bash inherits their SHELL. The export also reaches
+# refresh-global and `devbox shell`; tmux needs the absolute path. The PATH
+# entry comes first: status fish-path names the Homebrew Cellar, which
+# `brew upgrade fish` deletes. This file sorts before the personal conf.d
+# files, so they see the Devbox tools.
 if status is-interactive; and command -q devbox
-    fish_add_path -g --move (bash -c 'eval "$(devbox global shellenv)" >/dev/null 2>&1; printf %s "$PATH"' | string split ':')
+    set -gx SHELL (command -s fish; or status fish-path)
+    devbox global shellenv --init-hook 2>/dev/null | source
 end

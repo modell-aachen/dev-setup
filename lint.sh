@@ -344,6 +344,45 @@ if command -v zsh >/dev/null; then
 fi
 rm -rf "$CT_HOME/.config/shell" "$CT_HOME/.bashrc" "$CT_HOME/.zshenv" "$CT_HOME/.local"
 
+echo "== Devbox init hooks in interactive shells =="
+# Interactive shells run `devbox global shellenv --init-hook`, so plugin init
+# hooks (direnv, completions, aliases) load. Like devbox, the stub prints fish
+# syntax when SHELL names fish. Its failing last line must not stop the shell.
+mkdir -p "$CT_HOME/.local/bin" "$CT_HOME/.config/fish/conf.d"
+cat > "$CT_HOME/.local/bin/devbox" <<'EOF'
+#!/bin/sh
+[ "$*" = "global shellenv --init-hook" ] || exit 0
+case "${SHELL##*/}" in fish) echo 'set -gx DEVBOX_HOOK fish' ;; *) echo 'export DEVBOX_HOOK=posix' ;; esac
+echo false
+exit 1
+EOF
+chmod +x "$CT_HOME/.local/bin/devbox"
+HOME="$CT_HOME" bash "$CPT/bash-path.sh"
+HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.zshenv" > "$CT_HOME/.zshenv"
+hookfail() { echo "FAIL init hook: $1" >&2; exit 1; }
+[ "$(dropbash 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive bash: $(dropbash 'printf %s "$DEVBOX_HOOK"')"
+[ -z "$(env -i HOME="$CT_HOME" PATH=/usr/bin:/bin "$(command -v bash)" -c '. "$HOME/.bashrc"; printf %s "$DEVBOX_HOOK"')" ] \
+  || hookfail "non-interactive bash runs it"
+if command -v zsh >/dev/null; then
+  hookzsh() { env -i HOME="$CT_HOME" ZDOTDIR="$CT_HOME" PATH=/usr/bin:/bin "$(command -v zsh)" -ic "$1" </dev/null 2>&1; }
+  [ "$(hookzsh 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive zsh: $(hookzsh 'printf %s "$DEVBOX_HOOK"')"
+  [ -z "$(dropzsh 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive zsh runs it"
+fi
+if command -v fish >/dev/null; then
+  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish" \
+    > "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+  # Personal conf.d files such as atuin.fish sort after 10-orgavision-git.fish and need the hook's environment.
+  echo 'set -g SEEN $DEVBOX_HOOK' > "$CT_HOME/.config/fish/conf.d/atuin.fish"
+  # SHELL=/bin/zsh: fish started from zsh still gets fish syntax.
+  hookfish() { env -i HOME="$CT_HOME" PATH=/usr/bin:/bin SHELL=/bin/zsh "$(command -v fish)" "$@" </dev/null 2>/dev/null; }
+  [ "$(hookfish -ic 'printf %s "$SEEN"')" = fish ] || hookfail "interactive fish: $(hookfish -ic 'printf %s "$SEEN"')"
+  # Child processes (refresh-global, devbox shell) need an absolute SHELL that names fish.
+  FS='sh -c '\''test -x "$SHELL" && printf %s "${SHELL##*/}"'\'
+  [ "$(hookfish -ic "$FS")" = fish ] || hookfail "interactive fish exports SHELL=$(hookfish -ic 'printf %s $SHELL')"
+  [ -z "$(hookfish -c 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive fish runs it"
+fi
+rm -rf "$CT_HOME/.bashrc" "$CT_HOME/.zshenv" "$CT_HOME/.local" "$CT_HOME/.config/fish"
+
 echo "== render + check shell scripts =="
 for tmpl in \
   home/run_once_install-devbox.sh.tmpl \

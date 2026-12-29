@@ -133,7 +133,7 @@ Sources:
    Homebrew, `~/.local/bin` and the Devbox tools on `PATH`.
 2. bash: `home/dot_bashrc`. It replaces the company block in `~/.bashrc`, so
    add `export PATH="$HOME/.local/bin:$PATH"` and
-   `eval "$(devbox global shellenv)"` to it.
+   `eval "$(devbox global shellenv --init-hook)"` to it.
 3. fish: `home/dot_config/fish/config.fish`.
 4. fish functions: `home/dot_config/fish/functions/<name>.fish`, one function
    per file.

@@ -34,9 +34,10 @@ unset __f
 # Interactive shells only.
 if [[ -o interactive ]]; then
   # Devbox global tools (shellenv is not free; child processes inherit PATH
-  # from the interactive parent anyway).
+  # from the interactive parent anyway). --init-hook also runs the init hooks
+  # of the Devbox global plugins.
   if command -v devbox >/dev/null 2>&1; then
-    eval "$(devbox global shellenv 2>/dev/null)" || true
+    eval "$(devbox global shellenv --init-hook 2>/dev/null)" || true
   fi
 
   # macOS login shells: /etc/zprofile runs path_helper after this file, which
