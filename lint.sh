@@ -806,6 +806,63 @@ echo 'git@gitlab.com:' > "$TR/teams/grp/beta/repos"
 rm "$TR/teams/grp/beta/repos"
 echo "run_after_teams OK"
 
+echo "== team ov-nexus =="
+NX="$PWD/teams/ov/nexus/home"
+nxfail() { echo "FAIL team ov-nexus: $*" >&2; exit 1; }
+NXB="$TRB/nx"; mkdir -p "$NXB/bin" "$NXB/badbin"; : > "$NXB/cfg.toml"
+# stub op: prints the secret named by the op:// argument, anywhere in "$@"; logs the calls
+cat > "$NXB/bin/op" <<'STUB'
+#!/bin/bash
+echo "op $*" >> "${NX_LOG:-/dev/null}"
+case "$*" in
+  *op://*/username*) printf '%s' "${NX_USER:-stub-user}" ;;
+  *op://*/password*) printf '%s' "${NX_PASS:-stub-pass}" ;;
+  *"account list"*) echo '[{"url":"modac.1password.eu","email":"a@b.c","user_uuid":"u","account_uuid":"acc"}]' ;;
+  *signin*) echo stub-session ;;
+  *"--version"*) echo 2.30.0 ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 1\n' > "$NXB/badbin/op"
+chmod +x "$NXB/bin/op" "$NXB/badbin/op"
+nxcz() { local h="$1"; shift; PATH="$NXB/bin:$PATH" "$CHEZMOI" --source "$NX" --destination "$h" --config "$NXB/cfg.toml" --cache "$NXB/cache" --persistent-state "$h.state" "$@"; }
+SETX="$NX/dot_m2/private_settings.xml.tmpl"
+nxcz "$NXB/h0" execute-template < "$NX/dot_m2/private_settings.xml.tmpl" > "$NXB/settings.xml" || nxfail "N1 render"
+python3 -c 'import sys,xml.etree.ElementTree as E; E.parse(sys.argv[1])' "$NXB/settings.xml" || nxfail "N1 xml"
+for s in '<username>stub-user</username>' '<password>stub-pass</password>' nexus.corp.ariadne.io '!thirdparty'; do
+  grep -qF -- "$s" "$NXB/settings.xml" || nxfail "N1 missing $s"
+done
+# N1b: XML special characters in the password are escaped
+NX_PASS='a&b<c' nxcz "$NXB/h0" execute-template < "$NX/dot_m2/private_settings.xml.tmpl" > "$NXB/settings2.xml" || nxfail "N1b render"
+grep -qF '<password>a&amp;b&lt;c</password>' "$NXB/settings2.xml" || nxfail "N1b escape"
+python3 -c 'import sys,xml.etree.ElementTree as E; E.parse(sys.argv[1])' "$NXB/settings2.xml" || nxfail "N1b xml"
+# GNU stat -f prints filesystem info and exits 1, so try -c first
+nxmode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+# N2: apply gives mode 600 on settings.xml
+H="$NXB/h1"; mkdir -p "$H/.gradle"
+printf 'jooqLicenseKey=k\nnexusPkgReaderPassword=old\n' > "$H/.gradle/gradle.properties"; chmod 644 "$H/.gradle/gradle.properties"
+NX_LOG="$NXB/op.log" nxcz "$H" apply --force >/dev/null || nxfail "N2 apply"
+[ "$(nxmode "$H/.m2/settings.xml")" = 600 ] || nxfail "N2 mode"
+[ "$(nxmode "$H/.gradle/gradle.properties")" = 600 ] || nxfail "N3 mode"
+# N3: keys replaced, each once
+[ "$(cat "$H/.gradle/gradle.properties")" = "jooqLicenseKey=k
+nexusPkgReaderUsername=stub-user
+nexusPkgReaderPassword=stub-pass" ] || nxfail "N3: $(cat "$H/.gradle/gradle.properties")"
+# N4: missing file gets the 2 keys
+H="$NXB/h2"; mkdir -p "$H"
+nxcz "$H" apply --force >/dev/null || nxfail "N4 apply"
+[ "$(cat "$H/.gradle/gradle.properties")" = "nexusPkgReaderUsername=stub-user
+nexusPkgReaderPassword=stub-pass" ] || nxfail "N4: $(cat "$H/.gradle/gradle.properties")"
+[ "$(nxmode "$H/.gradle/gradle.properties")" = 600 ] || nxfail "N4 mode"
+# N5: failing op fails the render
+if PATH="$NXB/badbin:$PATH" "$CHEZMOI" --source "$NX" --destination "$NXB/h3" --config "$NXB/cfg.toml" --cache "$NXB/cache" execute-template < "$NX/dot_m2/private_settings.xml.tmpl" >/dev/null 2>&1; then nxfail "N5 op failure passed"; fi
+# N6: check-teams.sh passes without op on PATH
+mkteams <<<'teams:
+  base: {dir: base, requires: [ov-nexus]}
+  ov-nexus: {dir: ov/nexus, hidden: true}'
+mkdir -p "$TR/teams/base/home"
+CHEZMOI="$(command -v "$CHEZMOI")" PATH="$(dirname "$(command -v "$CHEZMOI")"):$(dirname "$(command -v python3)"):/usr/bin:/bin:$(dirname "$(command -v shellcheck)")" ./check-teams.sh "$TR" || nxfail "N6 check-teams"
+echo "team ov-nexus OK"
+
 echo "== chezmoi-setup =="
 CS="$PWD/home/dot_local/bin/executable_chezmoi-setup"
 csfail() { echo "FAIL chezmoi-setup: $*" >&2; exit 1; }

@@ -1,0 +1,116 @@
+{{- $user := onepasswordRead "op://4kbrfouay733wowrd7fkpkcymq/exe7dxzcmwd77enqbc4vt2rk7i/username" "modac.1password.eu" | replace "&" "&amp;" | replace "<" "&lt;" | replace ">" "&gt;" -}}
+{{- $pass := onepasswordRead "op://4kbrfouay733wowrd7fkpkcymq/exe7dxzcmwd77enqbc4vt2rk7i/password" "modac.1password.eu" | replace "&" "&amp;" | replace "<" "&lt;" | replace ">" "&gt;" -}}
+<settings xsi:schemaLocation="https://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd"
+    xmlns="https://maven.apache.org/SETTINGS/1.0.0" xmlns:xsi="https://www.w3.org/2001/XMLSchema-instance">
+    <servers>
+        <server>
+            <id>proxy</id>
+            <username>{{ $user }}</username>
+            <password>{{ $pass }}</password>
+        </server>
+        <server>
+            <id>releases</id>
+            <username>{{ $user }}</username>
+            <password>{{ $pass }}</password>
+        </server>
+        <server>
+            <id>snapshots</id>
+            <username>{{ $user }}</username>
+            <password>{{ $pass }}</password>
+        </server>
+    </servers>
+    <mirrors>
+        <mirror>
+            <id>proxy</id>
+            <name>nexus proxy repository</name>
+            <mirrorOf>*,!thirdparty,!releases,!snapshots</mirrorOf>
+            <url>https://nexus.corp.ariadne.io/repository/maven.corp.ariadne.io/</url>
+        </mirror>
+    </mirrors>
+    <profiles>
+        <profile>
+            <id>env-dev</id>
+            <repositories>
+                <repository>
+                    <id>proxy</id>
+                    <name>nexus proxy repository</name>
+                    <url>https://nexus.corp.ariadne.io/repository/maven.corp.ariadne.io/</url>
+                    <releases>
+                        <updatePolicy>daily</updatePolicy>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+                <repository>
+                    <id>releases</id>
+                    <name>orgavision release Repository</name>
+                    <url>https://nexus.corp.ariadne.io/repository/maven-releases/</url>
+                    <releases>
+                        <updatePolicy>always</updatePolicy>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+                <repository>
+                    <id>snapshots</id>
+                    <name>orgavision snapshot Repository</name>
+                    <url>https://nexus.corp.ariadne.io/repository/maven-snapshots/</url>
+                    <releases>
+                        <enabled>false</enabled>
+                    </releases>
+                    <snapshots>
+                        <updatePolicy>always</updatePolicy>
+                        <enabled>true</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+            <pluginRepositories>
+                <pluginRepository>
+                    <id>snapshots</id>
+                    <name>orgavision snapshot Repository</name>
+                    <url>https://nexus.corp.ariadne.io/repository/maven-snapshots/</url>
+                    <releases>
+                        <enabled>false</enabled>
+                    </releases>
+                    <snapshots>
+                        <updatePolicy>always</updatePolicy>
+                        <enabled>true</enabled>
+                    </snapshots>
+                </pluginRepository>
+                <pluginRepository>
+                    <id>releases</id>
+                    <name>orgavision release Repository</name>
+                    <url>https://nexus.corp.ariadne.io/repository/maven-releases/</url>
+                    <releases>
+                        <updatePolicy>daily</updatePolicy>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </pluginRepository>
+            </pluginRepositories>
+			<properties>
+				<npm.repositoryUrl>https://nexus.corp.ariadne.io/repository/npm.corp.ariadne.io/</npm.repositoryUrl>
+				<npm.username>{{ $user }}</npm.username>
+				<npm.password>{{ $pass }}</npm.password>
+			</properties>
+        </profile>
+    </profiles>
+
+    <!-- activeProfiles
+     | List of profiles that are active for all builds.
+     |-->
+    <activeProfiles>
+        <activeProfile>env-dev</activeProfile>
+    </activeProfiles>
+
+    <pluginGroups>
+        <pluginGroup>com.atlassian.maven.plugins</pluginGroup>
+    </pluginGroups>
+
+</settings>

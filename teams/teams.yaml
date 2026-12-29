@@ -1,3 +1,4 @@
 teams:
   # Hidden technical teams, applied only when a visible team requires them.
   ov-devstack:      {dir: ov/devstack, hidden: true}
+  ov-nexus:         {dir: ov/nexus, hidden: true}
