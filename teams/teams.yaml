@@ -5,3 +5,4 @@ teams:
   ariadne-devstack: {dir: ariadne/devstack, hidden: true}
   # Orgavision core.
   ov-core-backend:  {dir: ov/core-backend, requires: [ov-devstack, ov-nexus]}
+  ov-core-frontend: {dir: ov/core-frontend, requires: [ov-devstack, ov-nexus]}
