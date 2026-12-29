@@ -8,3 +8,4 @@ teams:
   ov-core-frontend: {dir: ov/core-frontend, requires: [ov-devstack, ov-nexus]}
   # IM.
   im-backend:       {dir: im/backend, requires: [ov-devstack, ariadne-devstack, ov-nexus]}
+  im-frontend:      {dir: im/frontend, requires: [ov-devstack, ariadne-devstack, ov-nexus]}

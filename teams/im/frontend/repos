@@ -1,0 +1,5 @@
+git@gitlab.com:orgavision/issue-management/frontend.git
+git@gitlab.com:orgavision/shared/frontend/components.git
+git@gitlab.com:orgavision/issue-management/e2e-tests.git
+git@gitlab.com:orgavision/issue-management/rest-api-definition.git
+git@gitlab.com:orgavision/shared/frontend/app-icons.git
