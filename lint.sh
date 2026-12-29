@@ -1,5 +1,8 @@
 #!/bin/bash
 set -eo pipefail
+# The checks use temporary HOMEs. chezmoi and fish prefer XDG_* over HOME, and
+# GitHub runners set XDG_CONFIG_HOME, so a set XDG_* bypasses the temporary HOME.
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 
 CHEZMOI="${CHEZMOI:-chezmoi}"
 SRC="$PWD/home"
@@ -145,7 +148,7 @@ cd - >/dev/null
 echo "== render managed/static target files =="
 for target in .gitconfig .ssh/config .ssh/known_hosts_company \
               .zshenv \
-              .config/fish/conf.d/00-orgavision-path.fish \
+              .config/fish/conf.d/00-ariadne-path.fish \
               .config/fish/conf.d/10-orgavision-git.fish \
               .local/bin/orgavision-clone-target \
               .local/bin/chezmoi-personal \
@@ -156,6 +159,14 @@ for target in .gitconfig .ssh/config .ssh/known_hosts_company \
   echo "-- $target"
   HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/$target" >/dev/null
 done
+
+echo "== renamed company files are removed =="
+# Machines set up before the rename still have the old file, and fish would load both.
+OLDF="$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+mkdir -p "${OLDF%/*}" && echo old > "$OLDF"
+RM_OUT="$(HOME="$CT_HOME" "$CHEZMOI" apply --source "$PWD" --force --exclude scripts "$OLDF" 2>&1)" || true
+[ ! -e "$OLDF" ] || { echo "FAIL: apply keeps $OLDF: $RM_OUT" >&2; exit 1; }
+rm -rf "$CT_HOME/.config/fish" "$CT_HOME/.config/chezmoi/chezmoistate.boltdb"
 
 echo "== devbox.json merge =="
 DB="$CT_HOME/.local/share/devbox/global/default/devbox.json"
@@ -263,7 +274,7 @@ lfsgit add a.bin
 lfsgit cat-file --filters :a.bin
 [ "$(cat "$CT_HOME/lfs-calls" 2>/dev/null)" = "$(printf 'filter-process\nclean\nsmudge')" ] \
   || { echo "FAIL: git-lfs filters do not reach the Devbox git-lfs" >&2; exit 1; }
-for f in home/dot_zshenv home/dot_config/fish/conf.d/00-orgavision-path.fish home/run_onchange_ensure-bash-path.sh.tmpl; do
+for f in home/dot_zshenv home/dot_config/fish/conf.d/00-ariadne-path.fish home/run_onchange_ensure-bash-path.sh.tmpl; do
   grep -qF '/opt/homebrew/bin/brew shellenv' "$f" || { echo "FAIL: $f lacks brew shellenv" >&2; exit 1; }
 done
 WANT=("$DBX_BIN")
@@ -295,8 +306,8 @@ if command -v zsh >/dev/null; then
   fi
 fi
 if command -v fish >/dev/null; then
-  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish" \
-    > "$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
+  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish" \
+    > "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish"
   infront fish "$(command -v fish)" -c 'printf "%s\n" $PATH'
   infront "interactive fish" "$(command -v fish)" -ic 'printf "%s\n" $PATH'
 fi
@@ -343,6 +354,46 @@ if command -v zsh >/dev/null; then
   [ -z "$(dropzsh true)" ] || { echo "FAIL: zsh prints output for an unmatched glob in a snippet: $(dropzsh true)" >&2; exit 1; }
 fi
 rm -rf "$CT_HOME/.config/shell" "$CT_HOME/.bashrc" "$CT_HOME/.zshenv" "$CT_HOME/.local"
+
+echo "== Devbox init hooks in interactive shells =="
+# Interactive shells run `devbox global shellenv --init-hook`, so plugin init
+# hooks (direnv, completions, aliases) load. Like devbox, the stub prints fish
+# syntax when SHELL names fish. Its failing last line must not stop the shell.
+mkdir -p "$CT_HOME/.local/bin" "$CT_HOME/.config/fish/conf.d"
+cat > "$CT_HOME/.local/bin/devbox" <<'EOF'
+#!/bin/sh
+[ "$*" = "global shellenv --init-hook" ] || exit 0
+case "${SHELL##*/}" in fish) echo 'set -gx DEVBOX_HOOK fish' ;; *) echo 'export DEVBOX_HOOK=posix' ;; esac
+echo false
+exit 1
+EOF
+chmod +x "$CT_HOME/.local/bin/devbox"
+HOME="$CT_HOME" bash "$CPT/bash-path.sh"
+HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.zshenv" > "$CT_HOME/.zshenv"
+hookfail() { echo "FAIL init hook: $1" >&2; exit 1; }
+[ "$(dropbash 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive bash: $(dropbash 'printf %s "$DEVBOX_HOOK"')"
+[ -z "$(env -i HOME="$CT_HOME" PATH=/usr/bin:/bin "$(command -v bash)" -c '. "$HOME/.bashrc"; printf %s "$DEVBOX_HOOK"')" ] \
+  || hookfail "non-interactive bash runs it"
+if command -v zsh >/dev/null; then
+  # stderr stays out: Ubuntu's /etc/zsh/zshrc runs compinit, which complains on runners with group-writable fpath directories.
+  hookzsh() { env -i HOME="$CT_HOME" ZDOTDIR="$CT_HOME" PATH=/usr/bin:/bin "$(command -v zsh)" -ic "$1" </dev/null 2>/dev/null; }
+  [ "$(hookzsh 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive zsh: $(hookzsh 'printf %s "$DEVBOX_HOOK"')"
+  [ -z "$(dropzsh 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive zsh runs it"
+fi
+if command -v fish >/dev/null; then
+  HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish" \
+    > "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish"
+  # Personal conf.d files such as atuin.fish sort after 10-orgavision-git.fish and need the hook's environment.
+  echo 'set -g SEEN $DEVBOX_HOOK' > "$CT_HOME/.config/fish/conf.d/atuin.fish"
+  # SHELL=/bin/zsh: fish started from zsh still gets fish syntax.
+  hookfish() { env -i HOME="$CT_HOME" PATH=/usr/bin:/bin SHELL=/bin/zsh "$(command -v fish)" "$@" </dev/null 2>/dev/null; }
+  [ "$(hookfish -ic 'printf %s "$SEEN"')" = fish ] || hookfail "interactive fish: $(hookfish -ic 'printf %s "$SEEN"')"
+  # Child processes (refresh-global, devbox shell) need an absolute SHELL that names fish.
+  FS='sh -c '\''test -x "$SHELL" && printf %s "${SHELL##*/}"'\'
+  [ "$(hookfish -ic "$FS")" = fish ] || hookfail "interactive fish exports SHELL=$(hookfish -ic 'printf %s $SHELL')"
+  [ -z "$(hookfish -c 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive fish runs it"
+fi
+rm -rf "$CT_HOME/.bashrc" "$CT_HOME/.zshenv" "$CT_HOME/.local" "$CT_HOME/.config/fish"
 
 echo "== render + check shell scripts =="
 for tmpl in \
@@ -408,7 +459,7 @@ python3 -c "import tomllib, sys; c = tomllib.load(open('home/dot_config/1Passwor
 echo "== shell-config syntax (best effort) =="
 if command -v zsh >/dev/null; then zsh -n home/dot_zshenv && echo "zsh -n OK"; fi
 if command -v fish >/dev/null; then
-  fish -n home/dot_config/fish/conf.d/00-orgavision-path.fish
+  fish -n home/dot_config/fish/conf.d/00-ariadne-path.fish
   fish -n home/dot_config/fish/conf.d/10-orgavision-git.fish
   echo "fish -n OK"
 fi

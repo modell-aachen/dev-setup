@@ -133,12 +133,12 @@ Sources:
    Homebrew, `~/.local/bin` and the Devbox tools on `PATH`.
 2. bash: `home/dot_bashrc`. It replaces the company block in `~/.bashrc`, so
    add `export PATH="$HOME/.local/bin:$PATH"` and
-   `eval "$(devbox global shellenv)"` to it.
+   `eval "$(devbox global shellenv --init-hook)"` to it.
 3. fish: `home/dot_config/fish/config.fish`.
 4. fish functions: `home/dot_config/fish/functions/<name>.fish`, one function
    per file.
 5. fish startup snippets: `home/dot_config/fish/conf.d/<name>.fish`. fish runs
-   them in name order. The company file `00-orgavision-path.fish` sets `PATH`,
+   them in name order. The company file `00-ariadne-path.fish` sets `PATH`,
    and `10-orgavision-git.fish` defines a `git` function. Pick a name that
    sorts after `10-`, for example `20-starship.fish`, so both run before yours.
 6. Never name the directory `exact_conf.d`. chezmoi would delete the 2 company

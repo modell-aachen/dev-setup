@@ -1,0 +1,2 @@
+# Targets of renamed company files. chezmoi apply deletes them on machines set up before the rename.
+.config/fish/conf.d/00-orgavision-path.fish

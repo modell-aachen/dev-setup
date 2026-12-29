@@ -36,8 +36,9 @@ for __f in "$HOME"/.config/shell/conf.d/*.sh; do
   if [ -r "$__f" ]; then . "$__f"; fi
 done
 unset __f
+# --init-hook also runs the init hooks of the Devbox global plugins.
 if [[ $- == *i* ]] && command -v devbox >/dev/null 2>&1; then
-  eval "$(devbox global shellenv 2>/dev/null)" || true
+  eval "$(devbox global shellenv --init-hook 2>/dev/null)" || true
 fi
 if [[ $- == *i* ]]; then
   # git clone target shim: redirect `git clone <url>` into ~/dev when no
