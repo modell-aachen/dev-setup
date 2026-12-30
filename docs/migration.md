@@ -77,9 +77,36 @@ from the templates in this repo — replacing whatever is there today:
 For **bash** the setup does *not* overwrite `~/.bashrc`; it appends a single
 clearly-marked, idempotent block (see step 3).
 
-Everything else the old setup touched (`~/.m2/settings.xml`, the JDK, your
-`~/dev` clones) is **not** managed in the current iteration and is left exactly
-as it is.
+The JDK stays unmanaged. `~/.m2/settings.xml` and your `~/dev` clones come
+from the teams you pick (see [Teams](#teams)).
+
+#### Teams
+
+The apply asks which teams you belong to. `chezmoi setup teams` runs the prompt
+again. Each team clones the repos in its `teams/<dir>/repos` file to
+`~/dev/<path>/source` (QwikiContrib goes to `~/qwiki-repos/QwikiContrib`). After
+the clone, follow the repo's own README or `devbox.json`.
+
+The old `DEV_USER_PRODUCT` and `DEV_USER_TEAM` values map to these teams:
+
+| Old product and team | Team id | Repos list |
+|---|---|---|
+| core, be | `ov-core-backend` | `teams/ov/core-backend/repos` |
+| core, fe | `ov-core-frontend` | `teams/ov/core-frontend/repos` |
+| im, be | `im-backend` | `teams/im/backend/repos` |
+| im, fe | `im-frontend` | `teams/im/frontend/repos` |
+
+3 more teams are hidden from the prompt and come in through other teams:
+
+| Team id | Repos list | What it adds |
+|---|---|---|
+| `ov-nexus` | none | `~/.m2/settings.xml` and the 2 Nexus keys in `~/.gradle/gradle.properties`, from 1Password |
+| `ov-devstack` | `teams/ov/devstack/repos` | the Orgavision dev stack repo |
+| `ariadne-devstack` | `teams/ariadne/devstack/repos` | kubectl, helm, kubie, sops, yq (k3d on Linux) and `REPOS_DIRECTORY` |
+
+`ov-core-backend` also writes `~/.gradle/init.d/ov-core-backend.init.gradle.kts`,
+removes the old `~/.gradle/init.d/platform-cohesion.init.gradle.kts` and installs
+the Claude plugin `core-be` from the `orgavision` marketplace.
 
 #### Prepare
 
@@ -163,9 +190,10 @@ zsh and fish are unaffected.
 
 ##### 4. What you do *not* need to touch
 
-- **`~/dev` project clones** stay where they are — the new setup does not
-  re-clone or move them.
-- **`~/.m2/settings.xml`** (Maven/Nexus) is not managed yet; leave it in place.
+- **`~/dev` project clones** stay where they are. A team clones only the repos
+  it lists and skips a path that already exists.
+- **`~/.m2/settings.xml`** (Maven/Nexus) comes from the `ov-nexus` team. Its
+  apply rewrites the file from 1Password.
 - **The JDK** (sdkman/jenv) is not managed yet; keep the sdkman/jenv lines in
   your shell rc so your builds keep finding Java.
 

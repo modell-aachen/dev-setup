@@ -16,7 +16,8 @@
 {{- $m := (include (joinPath .chezmoi.workingTree "teams/teams.yaml") | fromYaml).teams | default dict -}}
 {{- /* promptMultichoiceOnce wants []interface{}, so the ids are appended one by one. */ -}}
 {{- $ids := list -}}
-{{- range keys $m | sortAlpha }}{{ $ids = append $ids . }}{{ end -}}
+{{- /* hidden teams are not offered; they are applied only through requires. */ -}}
+{{- range keys $m | sortAlpha }}{{ if not (dig "hidden" false (index $m .)) }}{{ $ids = append $ids . }}{{ end }}{{ end -}}
 {{- $teams := list -}}
 {{- if $ids -}}
 {{-   $default := list -}}
@@ -31,3 +32,7 @@
     email = {{ $email | quote }}
     personal_repo_url = {{ $personalRepo | quote }}
     teams = {{ $teams | toJson }}
+{{ if eq .chezmoi.os "linux" }}
+[onepassword]
+    command = "/usr/bin/op"
+{{ end -}}

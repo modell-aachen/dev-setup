@@ -11,14 +11,14 @@ OLD is the old folder, REAL its resolved path, ONEDRIVE the folder that holds RE
 | SSH `config` | `cat REAL/.ssh/config` | PERSONAL `home/private_dot_ssh/private_config.d/private_hosts`, printed in full, rules below | drop |
 | `known_hosts` | `ls -la REAL/.ssh/known_hosts` | real `~/.ssh/known_hosts` (Step 5) | none |
 | `.gitconfig` additions | `cat REAL/.gitconfig` | PERSONAL `home/dot_config/git/config`, without `[user]`, `init.defaultBranch` and the lfs filter: the company `~/.gitconfig` sets those | drop |
-| `.orgavision.dev.config` | `cat REAL/.orgavision.dev.config` | answers for the `chezmoi init` prompts (first name, last name, email). Product and team go to the final report with the `git clone` lines of their projects file. | none |
+| `.orgavision.dev.config` | `cat REAL/.orgavision.dev.config` | answers for the `chezmoi init` prompts (first name, last name, email). Product and team go to the final report as a team id. | none |
 | shell rc files | `REAL/.zshrc`, `REAL/.bashrc`, `REAL/.bash_profile`, symlinks in `$HOME` | PERSONAL `home/dot_zshrc`, `home/dot_bashrc`, `home/dot_bash_profile`, without lines that use OLD or CHECKOUT. `dot_bashrc` also needs the two PATH lines from `docs/customizing.md`. | drop |
 | starship | `REAL/starship.toml`, `REAL/starship-full.toml` | PERSONAL `home/dot_config/starship.toml`, a second file next to it | drop |
 | fish config and functions | `REAL/user-setup/fish-setup.fish`, `~/.config/fish/` | PERSONAL `home/dot_config/fish/config.fish`, `functions/<name>.fish`, `conf.d/20-<name>.fish` | drop |
 | fish plugins | `REAL/fisher-plugins/`, `REAL/user-setup/fisherplugins`, `~/.config/fish/fish_plugins` | PERSONAL: the plugin files under `home/dot_config/fish/`, or `home/dot_config/fish/fish_plugins` plus a `run_onchange_after_fisher.sh.tmpl` that runs `fisher update` | drop |
 | `bin/` scripts | `ls -la REAL/bin` | PERSONAL `home/dot_local/bin/executable_<name>` | drop |
 | `user-setup/Brewfile` | `cat REAL/user-setup/Brewfile` | `Brewfile.personal` in PERSONAL, without the entries of the company Brewfile and the company Devbox list | CLI tools that Devbox has go to `personal-packages.json` |
-| user hook `REAL/.orgavision.dev` (a file) | `cat REAL/.orgavision.dev` | per line: `project.sh '<path>'` becomes `git clone git@gitlab.com:orgavision/<path>.git` in the final report. Other lines go to PERSONAL `home/run_onchange_after_<name>.sh.tmpl`. | drop |
+| user hook `REAL/.orgavision.dev` (a file) | `cat REAL/.orgavision.dev` | per line: `project.sh '<path>'` becomes `git clone git@gitlab.com:orgavision/<path>.git` in the final report only when no team repos file (`teams/<dir>/repos`) lists the path (Step 8 point 1). Other lines go to PERSONAL `home/run_onchange_after_<name>.sh.tmpl`. | drop |
 | `vpn/*.ovpn` | `ls -la REAL/vpn`. Never read the files. | 1Password document in vault `Employee` (Step 3) | drop |
 | dev-stack files | `REAL/dev-stack/compose*.yaml` | PERSONAL, for example `home/dot_config/dev-stack/`. Aliases that use the old path change with it. | drop, when the dev-stack repo's `devbox.json` covers them |
 | `dev-stack/local.env` | `ls -la` only, it holds tokens | 1Password document in vault `Employee` (Step 3) | drop, the dev-stack repo fills it from 1Password |
@@ -32,7 +32,7 @@ OLD is the old folder, REAL its resolved path, ONEDRIVE the folder that holds RE
 | aliases from `addAlias` | `~/.bash_aliases`, `~/.zprofile`, `~/.config/fish/functions/` | PERSONAL shell config | drop, when the repo's `devbox.json` gets a script for it |
 | old repo hooks | `post-checkout` and `post-merge` hooks that call `run-repo-script.sh` | removed in Step 7 | none |
 | repos with a `.orgavision.dev` script | `find ~/dev -maxdepth 5 -name .orgavision.dev` | `/orgavision-migration:repo` in each repo, listed in the final report | none |
-| `~/.m2/settings.xml`, `~/.gradle/gradle.properties` | `ls -la` only, they hold Nexus credentials | stay, not managed yet | none |
+| `~/.m2/settings.xml`, `~/.gradle/gradle.properties` | `ls -la` only, they hold Nexus credentials | `ov-nexus` team writes both from 1Password on apply | none |
 | JDK setup: `~/.sdkman`, `~/.jenv` | `ls -la` | stays, not managed yet | none |
 | old checkout CHECKOUT `~/dev/dev/orgavision.dev/source` | `ls -la`, `git -C CHECKOUT status --short` | removed in Step 7, never its parent folder | keep it as a working copy of the company repo |
 | secret value in a file, such as `export GITLAB_NPM_TOKEN=...` | a `<hidden>` line in MASK output (Step 1). Show only the variable name. | 1Password API Credential item in vault `Employee` (Step 3), plus an `op read` reference in PERSONAL (Step 4) | drop |

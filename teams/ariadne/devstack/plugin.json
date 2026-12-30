@@ -1,0 +1,11 @@
+{
+  "name": "ariadne-devstack",
+  "packages": {
+    "kubectl@latest": {},
+    "kubernetes-helm@latest": {},
+    "kubie@latest": {},
+    "sops@latest": {},
+    "yq-go@latest": {},
+    "k3d@latest": {"platforms": ["x86_64-linux", "aarch64-linux"]}
+  }
+}

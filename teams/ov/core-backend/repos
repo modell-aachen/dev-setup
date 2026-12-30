@@ -1,0 +1,4 @@
+git@gitlab.com:orgavision/core/backend-team/backend.git
+git@gitlab.com:orgavision/core/backend-team/auth-proxy.git
+git@gitlab.com:orgavision/core/backend-team/keycloak.git
+git@gitlab.com:orgavision/core/operations-team/operations.git
