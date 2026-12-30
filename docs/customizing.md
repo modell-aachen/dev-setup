@@ -138,11 +138,11 @@ Sources:
 4. fish functions: `home/dot_config/fish/functions/<name>.fish`, one function
    per file.
 5. fish startup snippets: `home/dot_config/fish/conf.d/<name>.fish`. fish runs
-   them in name order. The company file `00-ariadne-path.fish` sets `PATH`,
-   and `10-orgavision-git.fish` defines a `git` function. Pick a name that
-   sorts after `10-`, for example `20-starship.fish`, so both run before yours.
-6. Never name the directory `exact_conf.d`. chezmoi would delete the 2 company
-   files in it on every apply.
+   them in name order. The company file `00-ariadne-path.fish` sets `PATH`.
+   Pick a name that sorts after `00-`, for example `20-starship.fish`, so it
+   runs before yours.
+6. Never name the directory `exact_conf.d`. chezmoi would delete the company
+   file and the team files in it on every apply.
 
 ```fish
 # home/dot_config/fish/functions/glog.fish

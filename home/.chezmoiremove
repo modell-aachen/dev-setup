@@ -1,2 +1,4 @@
-# Targets of renamed company files. chezmoi apply deletes them on machines set up before the rename.
+# Targets of renamed or removed company files. chezmoi apply deletes them on machines set up before the change.
 .config/fish/conf.d/00-orgavision-path.fish
+.config/fish/conf.d/10-orgavision-git.fish
+.local/bin/orgavision-clone-target

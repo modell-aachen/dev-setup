@@ -199,8 +199,6 @@ echo "== render managed/static target files =="
 for target in .gitconfig .ssh/config .ssh/known_hosts_company \
               .zshenv \
               .config/fish/conf.d/00-ariadne-path.fish \
-              .config/fish/conf.d/10-orgavision-git.fish \
-              .local/bin/orgavision-clone-target \
               .local/bin/chezmoi-personal \
               .local/bin/chezmoi-setup \
               .local/bin/project.sh \
@@ -211,13 +209,14 @@ for target in .gitconfig .ssh/config .ssh/known_hosts_company \
   HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/$target" >/dev/null
 done
 
-echo "== renamed company files are removed =="
-# Machines set up before the rename still have the old file, and fish would load both.
-OLDF="$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish"
-mkdir -p "${OLDF%/*}" && echo old > "$OLDF"
-RM_OUT="$(HOME="$CT_HOME" "$CHEZMOI" apply --source "$PWD" --force --exclude scripts "$OLDF" 2>&1)" || true
-[ ! -e "$OLDF" ] || { echo "FAIL: apply keeps $OLDF: $RM_OUT" >&2; exit 1; }
-rm -rf "$CT_HOME/.config/fish" "$CT_HOME/.config/chezmoi/chezmoistate.boltdb"
+echo "== renamed and removed company files are removed =="
+# Machines set up before the change still have the old files: fish would load both
+# path files, and the git clone shim would stay.
+OLDFS=("$CT_HOME/.config/fish/conf.d/00-orgavision-path.fish" "$CT_HOME/.config/fish/conf.d/10-orgavision-git.fish" "$CT_HOME/.local/bin/orgavision-clone-target")
+for f in "${OLDFS[@]}"; do mkdir -p "${f%/*}" && echo old > "$f"; done
+RM_OUT="$(HOME="$CT_HOME" "$CHEZMOI" apply --source "$PWD" --force --exclude scripts "${OLDFS[@]}" 2>&1)" || true
+for f in "${OLDFS[@]}"; do [ ! -e "$f" ] || { echo "FAIL: apply keeps $f: $RM_OUT" >&2; exit 1; }; done
+rm -rf "$CT_HOME/.config/fish" "$CT_HOME/.local/bin" "$CT_HOME/.config/chezmoi/chezmoistate.boltdb"
 
 echo "== devbox.json merge =="
 DB="$CT_HOME/.local/share/devbox/global/default/devbox.json"
@@ -430,11 +429,14 @@ if command -v zsh >/dev/null; then
   hookzsh() { env -i HOME="$CT_HOME" ZDOTDIR="$CT_HOME" PATH=/usr/bin:/bin "$(command -v zsh)" -ic "$1" </dev/null 2>/dev/null; }
   [ "$(hookzsh 'printf %s "$DEVBOX_HOOK"')" = posix ] || hookfail "interactive zsh: $(hookzsh 'printf %s "$DEVBOX_HOOK"')"
   [ -z "$(dropzsh 'printf %s "$DEVBOX_HOOK"')" ] || hookfail "non-interactive zsh runs it"
+  # The git clone shim moved to the personal repo: no git function from the company files.
+  [ "$(hookzsh 'whence -w git')" != "git: function" ] || hookfail "interactive zsh defines a git function"
 fi
+[ "$(dropbash 'type -t git')" != function ] || hookfail "interactive bash defines a git function"
 if command -v fish >/dev/null; then
   HOME="$CT_HOME" "$CHEZMOI" cat --source "$PWD" "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish" \
     > "$CT_HOME/.config/fish/conf.d/00-ariadne-path.fish"
-  # Personal conf.d files such as atuin.fish sort after 10-orgavision-git.fish and need the hook's environment.
+  # Personal conf.d files such as atuin.fish sort after 00-ariadne-path.fish and need the hook's environment.
   echo 'set -g SEEN $DEVBOX_HOOK' > "$CT_HOME/.config/fish/conf.d/atuin.fish"
   # SHELL=/bin/zsh: fish started from zsh still gets fish syntax.
   hookfish() { env -i HOME="$CT_HOME" PATH=/usr/bin:/bin SHELL=/bin/zsh "$(command -v fish)" "$@" </dev/null 2>/dev/null; }
@@ -511,11 +513,8 @@ echo "== shell-config syntax (best effort) =="
 if command -v zsh >/dev/null; then zsh -n home/dot_zshenv && echo "zsh -n OK"; fi
 if command -v fish >/dev/null; then
   fish -n home/dot_config/fish/conf.d/00-ariadne-path.fish
-  fish -n home/dot_config/fish/conf.d/10-orgavision-git.fish
   echo "fish -n OK"
 fi
-sh -n home/dot_local/bin/executable_orgavision-clone-target && echo "sh -n (clone-target) OK"
-if command -v shellcheck >/dev/null; then shellcheck -S warning home/dot_local/bin/executable_orgavision-clone-target; fi
 bash -n home/dot_local/bin/executable_project.sh && echo "bash -n (project.sh) OK"
 if command -v shellcheck >/dev/null; then shellcheck -S warning home/dot_local/bin/executable_project.sh; fi
 
@@ -1436,11 +1435,11 @@ grep -q 'docs/contributing.md' README.md && grep -q 'docs/customizing.md' README
 for s in 'devbox/plugin.json' 'home/dot_config/homebrew/Brewfile' './lint.sh' 'snap'; do
   grep -qF "$s" docs/contributing.md || docfail "contributing.md lacks $s"
 done
-grep -qF 'orgavision-clone-target' docs/migration.md && grep -qF '~/.zshenv' docs/migration.md || docfail "migration.md lacks shim or PATH details"
-grep -qF '`project.sh <path>`' docs/migration.md && grep -qF '~/.local/bin/project.sh' docs/migration.md || docfail "migration.md lacks project.sh"
+grep -qF '`project.sh <path>`' docs/migration.md && grep -qF '~/.local/bin/project.sh' docs/migration.md && grep -qF '~/.zshenv' docs/migration.md || docfail "migration.md lacks project.sh or PATH details"
 ! grep -qF 'pulling an already-cloned repo' docs/migration.md || docfail "migration.md still says project.sh does not pull"
+! grep -rnE 'clone-target|orgavision-git|clone` shim|clone target shim' README.md docs teams plugins home --exclude=.chezmoiremove || docfail "a file still names the git clone shim"
 awk '/^```/{n++; next} n==1' docs/customizing.md | has '^chezmoi personal init ' || docfail "customizing.md must start with chezmoi personal init"
-! grep -nE 'home/\.chezmoidata|lint\.sh|snap |run_onchange_install-tools|dot_config/homebrew/Brewfile|orgavision-clone-target' docs/customizing.md || docfail "customizing.md has company-repo content"
+! grep -nE 'home/\.chezmoidata|lint\.sh|snap |run_onchange_install-tools|dot_config/homebrew/Brewfile' docs/customizing.md || docfail "customizing.md has company-repo content"
 for s in '## Create your personal repo' '## Layout' '## Use cases' '## Apply your changes' 'sequenceDiagram' 'chezmoistate-personal.boltdb' 'personal-tools.sha256' 'git remote set-url'; do
   grep -qF "$s" docs/customizing.md || docfail "customizing.md lacks $s"
 done

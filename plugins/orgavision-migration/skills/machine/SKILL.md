@@ -243,7 +243,7 @@ rm -f <repo>/.git/hooks/post-checkout <repo>/.git/hooks/post-merge
 rm -rf ~/orgavision.dev-backup ~/orgavision.dev-backup.time ~/.profile.bak ~/.zprofile.bak ~/.bash_aliases.alias.bak ~/.zprofile.alias.bak
 ```
 
-1. The first line removes CHECKOUT only. Never remove its parent `~/dev/dev/orgavision.dev`: it can hold worktrees, a working copy cloned with the new `git clone` shim, and the old `data/` and `tools/` folders.
+1. The first line removes CHECKOUT only. Never remove its parent `~/dev/dev/orgavision.dev`: it can hold worktrees, a working copy cloned with `project.sh`, and the old `data/` and `tools/` folders.
 2. `rm ~/.orgavision.dev` removes the symlink: no `-r`, no trailing slash. When OLD is a plain folder, `rm -rf ~/.orgavision.dev` replaces lines 2 and 3.
 3. One hook line per repo, and only for hooks that call `run-repo-script.sh`.
 4. List each repo with a `.orgavision.dev` script. The user runs `/orgavision-migration:repo` in it.
@@ -256,7 +256,7 @@ One table with every item from the Step 1 table, in its order: `#`, item, target
 
 Below the table:
 
-1. Product and team from `.orgavision.dev.config`. Map them to a team id: core and be to `ov-core-backend`, core and fe to `ov-core-frontend`, im and be to `im-backend`, im and fe to `im-frontend`. The user picks it in the Teams prompt, or reruns the prompt with `chezmoi setup teams`. The team clones its repos to `~/dev/<path>/source`. Add one `git clone git@gitlab.com:orgavision/<path>.git` line only for a `project.sh '<path>'` call in the user hook that no team repos file lists (`teams/<dir>/repos`), when `~/dev/<path>/source` does not exist.
+1. Product and team from `.orgavision.dev.config`. Map them to a team id: core and be to `ov-core-backend`, core and fe to `ov-core-frontend`, im and be to `im-backend`, im and fe to `im-frontend`. The user picks it in the Teams prompt, or reruns the prompt with `chezmoi setup teams`. The team clones its repos to `~/dev/<path>/source`. Add one `project.sh <path>` line only for a `project.sh '<path>'` call in the user hook that no team repos file lists (`teams/<dir>/repos`), when `~/dev/<path>/source` does not exist.
 2. Repos with a `.orgavision.dev` script, for `/orgavision-migration:repo`.
 3. Open manual steps, for example a push of PERSONAL to GitLab, Step 7 after the waiting week, or `rm -rf "REAL"` once every machine is migrated.
 4. With BRANCH set: after the new setup reaches the default branch, `chezmoi git -- fetch`, `chezmoi git -- switch main`, then `chezmoi update`.

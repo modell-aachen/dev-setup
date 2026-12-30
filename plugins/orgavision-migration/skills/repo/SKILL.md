@@ -41,7 +41,7 @@ Printed commands use the real values, never these names.
 | GITDIR | the output of `git -C REPO rev-parse --path-format=absolute --git-common-dir`. Usually `REPO/.git`. |
 | HOOKS | `GITDIR/hooks`, where the old runner put its hooks |
 | MASK | the `sed` command below |
-| PROJECT | the parent of REPO. The old setup and the new `git clone` shim put a repo at `~/dev/<path>/source`, so `data/` and `tools/` sit next to REPO. When REPO is not named `source`, ask where `DATA_DIR` and `TOOLS_DIR` should point. |
+| PROJECT | the parent of REPO. The old setup, `project.sh` and the team repos files put a repo at `~/dev/<path>/source`, so `data/` and `tools/` sit next to REPO. When REPO is not named `source`, ask where `DATA_DIR` and `TOOLS_DIR` should point. |
 
 MASK replaces the value after a secret-looking name in any letter case, the password in a URL such as `https://user:pass@host`, and GitLab and GitHub tokens with `<hidden>`:
 

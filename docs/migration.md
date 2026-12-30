@@ -286,26 +286,6 @@ project.sh issue-management/backend
 
 The team repos files use it for every line without a target.
 
-An interactive `git` function (bash, zsh, fish) also rewrites the destination
-of `git clone` when you pass none:
-
-| You type | It runs |
-|---|---|
-| `git clone git@gitlab.com:orgavision/issue-management/backend.git` | `git clone … ~/dev/issue-management/backend/source` |
-| `git clone https://github.com/keycloak/keycloak.git` | `git clone … ~/dev/external/keycloak` |
-| `git clone <url> some-dir` | unchanged, you set the destination |
-
-Rules: a repo under the `orgavision/` group goes to `~/dev/<path>/source`;
-anything else goes to `~/dev/external/<repo-name>`. Only `git clone` with a real
-remote URL and no explicit destination is touched. Every other `git` command,
-and non-interactive git (scripts, IDEs), runs untouched.
-
-The logic lives in `~/.local/bin/orgavision-clone-target` (source:
-`home/dot_local/bin/executable_orgavision-clone-target`). The per-shell `git`
-functions (in `~/.zshenv`, the `~/.bashrc` block, and
-`home/dot_config/fish/conf.d/10-orgavision-git.fish`) call it. To bypass the
-shim, use `command git clone …` or pass your own destination.
-
 Not carried over from the old `project.sh`: running a repo's `.orgavision.dev`
 script (see [Part 2](#part-2-convert-a-projects-orgavisiondev-script-to-devbox)).
 

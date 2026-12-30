@@ -57,18 +57,4 @@ if [[ -o interactive ]]; then
     }
     precmd_functions+=(__orgavision_path_fix)
   fi
-
-  # git clone target shim: redirect `git clone <url>` into ~/dev when you don't
-  # pass a destination yourself.
-  git() {
-    if [ "${1:-}" = clone ]; then
-      local __t
-      __t=$("$HOME/.local/bin/orgavision-clone-target" "$@" 2>/dev/null) || true
-      if [ -n "$__t" ]; then
-        command git "$@" "$__t"
-        return
-      fi
-    fi
-    command git "$@"
-  }
 fi
