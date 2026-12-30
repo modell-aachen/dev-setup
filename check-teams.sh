@@ -84,7 +84,7 @@ attr_scan() {
 
 # repos_check ID FILE: each line is "<url> [<target>]", see teams/README.md "Repos"
 repos_check() {
-  local id="$1" file="$2" n=0 line u t
+  local id="$1" file="$2" n=0 line u t p
   local -a f
   local seen=""
   while IFS= read -r line || [ -n "$line" ]; do
@@ -96,6 +96,9 @@ repos_check() {
     if ! [[ "$u" =~ ^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+$ || "$u" =~ ^https://github\.com/[A-Za-z0-9._/-]+$ ]]; then fail "$id: repos line $n: bad URL $u"; continue; fi
     if [ -n "$t" ] && { ! [[ "$t" =~ ^[~]/ ]] || [[ "/$t/" == */../* ]]; }; then fail "$id: repos line $n: target must start with ~/"; continue; fi
     if [ -z "$t" ] && [[ "$u" != git@gitlab.com:orgavision/?* ]]; then fail "$id: repos line $n: a line without a target needs a git@gitlab.com:orgavision/ URL"; continue; fi
+    # project.sh refuses such a path; ~/dev/<path>/source must stay a plain folder.
+    p="${u#git@gitlab.com:orgavision/}"; p="${p%.git}"
+    if [ -z "$t" ] && [[ "/$p/" == */.* ]]; then fail "$id: repos line $n: a path segment starts with a dot"; continue; fi
     case "$seen" in *"|$u|"*) fail "$id: repos line $n: duplicate URL $u";; esac
     seen="$seen|$u|"
   done < "$file"

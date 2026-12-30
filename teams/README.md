@@ -87,11 +87,12 @@ https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib
 1. `url`: `git@<host>:<path>` or `https://github.com/<path>`.
 2. `target`: optional, must start with `~/` and contain no `..` segment.
 3. A line without a target needs a `git@gitlab.com:orgavision/<path>` URL
-   (`.git` optional). The clone step runs `project.sh <path>` for it, which
-   clones to `~/dev/<path>/source`.
+   (`.git` optional) and no segment of `<path>` may start with `.`. The clone
+   step runs `project.sh <path>` for it, which clones to `~/dev/<path>/source`.
 4. Lines starting with `#` and blank lines are ignored.
 5. A URL may appear once per file. CI fails on a bad URL, a bad target,
-   a line without a target whose URL is not under `git@gitlab.com:orgavision/`,
+   a line without a target whose URL is not under `git@gitlab.com:orgavision/`
+   or has a path segment starting with `.`,
    a third field and a duplicate URL, and names the line number.
 
 ## Drop-ins

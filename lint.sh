@@ -523,6 +523,7 @@ PJ="$PWD/home/dot_local/bin/executable_project.sh"
 PJT="$(mktemp -d "$TRB/pj.XXXXXX")"
 pjfail() { echo "FAIL project.sh: $*" >&2; exit 1; }
 # Stub git: logs its args, prints $PJ_BRANCH for rev-parse, fails on "fail", a clone creates <target>/.git.
+# PJ_IDEA=dir: the clone has .idea as a symlink to $PJ_OUT. PJ_IDEA=name: .idea/.name links to $PJ_OUT/victim.
 mkdir -p "$PJT/bin"
 cat > "$PJT/bin/git" <<'EOF'
 #!/bin/sh
@@ -530,14 +531,18 @@ echo "git $*" >> "$PJ_LOG"
 case "$*" in
   *rev-parse*) echo "$PJ_BRANCH" ;;
   *fail*) exit 1 ;;
-  clone*) for a; do last="$a"; done; mkdir -p "$last/.git" ;;
+  clone*) for a; do last="$a"; done; mkdir -p "$last/.git"
+    case "$PJ_IDEA" in
+      dir) ln -s "$PJ_OUT" "$last/.idea" ;;
+      name) mkdir "$last/.idea" && ln -s "$PJ_OUT/victim" "$last/.idea/.name" ;;
+    esac ;;
 esac
 EOF
 chmod +x "$PJT/bin/git"
 # pj HOME ARGS...: exit code on stdout, git calls in $PJT/log, stderr in $PJT/err
-pj() { local h="$1"; shift; : > "$PJT/log"; rc=0; HOME="$h" PATH="$PJT/bin:$PATH" PJ_LOG="$PJT/log" PJ_BRANCH="${PJ_BRANCH:-main}" bash "$PJ" "$@" >/dev/null 2>"$PJT/err" || rc=$?; echo "$rc"; }
-# P1 usage errors: no argument, an absolute path, a .. segment
-for a in none /abs a/../b; do
+pj() { local h="$1"; shift; : > "$PJT/log"; rc=0; HOME="$h" PATH="$PJT/bin:$PATH" PJ_LOG="$PJT/log" PJ_BRANCH="${PJ_BRANCH:-main}" PJ_IDEA="${PJ_IDEA:-}" PJ_OUT="${PJ_OUT:-}" bash "$PJ" "$@" >/dev/null 2>"$PJT/err" || rc=$?; echo "$rc"; }
+# P1 usage errors: no argument, an absolute path, a segment starting with a dot
+for a in none /abs a/../b a/.hidden .git; do
   if [ "$a" = none ]; then rc1="$(pj "$PJT/h1")"; else rc1="$(pj "$PJT/h1" "$a")"; fi
   [ "$rc1" = 1 ] && grep -q '^Usage: project.sh <path>' "$PJT/err" && [ ! -s "$PJT/log" ] || pjfail "P1 usage for $a: $(cat "$PJT/err")"
 done
@@ -560,6 +565,14 @@ MV5=("$PJT"/h5/dev/x/source-?????)
 [ "$(pj "$PJT/h6" x/fail)" != 0 ] || pjfail "P6 failing clone exits 0"
 mkdir -p "$PJT/h6/dev/x/fail/source/.git"
 [ "$(pj "$PJT/h6" x/fail)" != 0 ] && grep -q ' pull$' "$PJT/log" || pjfail "P6 failing pull exits 0: $(cat "$PJT/log")"
+# P7 a clone with .idea as a symlink: nothing written through it, a note on stderr, exit 0
+mkdir -p "$PJT/out7"
+[ "$(PJ_IDEA=dir PJ_OUT="$PJT/out7" pj "$PJT/h7" x)" = 0 ] && [ ! -e "$PJT/out7/.name" ] && grep -q 'symlink' "$PJT/err" \
+  || pjfail "P7 .idea symlink: $(ls -A "$PJT/out7") $(cat "$PJT/err")"
+# P8 a clone with .idea/.name as a symlink: its target stays unchanged
+mkdir -p "$PJT/out8" && echo keep > "$PJT/out8/victim"
+[ "$(PJ_IDEA=name PJ_OUT="$PJT/out8" pj "$PJT/h8" x)" = 0 ] && [ "$(cat "$PJT/out8/victim")" = keep ] && grep -q 'symlink' "$PJT/err" \
+  || pjfail "P8 .idea/.name symlink: $(cat "$PJT/out8/victim") $(cat "$PJT/err")"
 echo "project.sh OK"
 
 echo "== chezmoi-personal =="
@@ -1356,6 +1369,7 @@ kt 'alpha: repos line 1: target must start with ~/' 'echo "git@gitlab.com:orgavi
 kt 'alpha: repos line 2: duplicate URL git@gitlab.com:orgavision/a.git' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@gitlab.com:orgavision/a.git > teams/grp/alpha/repos'
 kt 'alpha: repos line 1: too many fields' 'echo "git@gitlab.com:orgavision/a.git ~/a b" > teams/grp/alpha/repos'
 kt 'alpha: repos line 2: a line without a target needs a git@gitlab.com:orgavision/ URL' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@github.com:modell-aachen/x.git > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: a path segment starts with a dot' 'echo git@gitlab.com:orgavision/x/.hidden.git > teams/grp/alpha/repos'
 kt_ok 'printf "%s\n" "# comment" "" git@gitlab.com:orgavision/a.git "https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib" > teams/grp/alpha/repos'
 kt 'devbox: plugin.json needs name and packages' 'rm devbox/plugin.json'
 # F4 mapping types: a scalar requires fails CI instead of passing silently

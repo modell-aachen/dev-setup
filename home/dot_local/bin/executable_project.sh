@@ -10,7 +10,8 @@ usage() { echo "Usage: project.sh <path>, for example project.sh core/backend-te
 
 [ "$#" -eq 1 ] || usage
 path="${1%/}"
-case "/$path/" in //* | */../*) usage ;; esac
+# No absolute path, no segment starting with a dot (.., .git).
+case "/$path/" in //* | */.*) usage ;; esac
 
 REPO_DIR="$HOME/dev/$path/source"
 URL="git@gitlab.com:orgavision/$path"
@@ -30,6 +31,11 @@ else
   esac
 fi
 
-# IDEs show the last path segment as the project name, not "source".
-mkdir -p "$REPO_DIR/.idea"
-printf '%s\n' "${path##*/}" > "$REPO_DIR/.idea/.name"
+# IDEs show the last path segment as the project name, not "source". A repo can
+# commit .idea or .idea/.name as a symlink: never write through it.
+if [ -L "$REPO_DIR/.idea" ] || [ -L "$REPO_DIR/.idea/.name" ]; then
+  echo "project.sh: $REPO_DIR/.idea or .idea/.name is a symlink, .idea/.name not written" >&2
+else
+  mkdir -p "$REPO_DIR/.idea"
+  printf '%s\n' "${path##*/}" > "$REPO_DIR/.idea/.name"
+fi
