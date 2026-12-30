@@ -40,21 +40,6 @@ unset __f
 if [[ $- == *i* ]] && command -v devbox >/dev/null 2>&1; then
   eval "$(devbox global shellenv --init-hook 2>/dev/null)" || true
 fi
-if [[ $- == *i* ]]; then
-  # git clone target shim: redirect `git clone <url>` into ~/dev when no
-  # destination is given.
-  git() {
-    if [ "${1:-}" = clone ]; then
-      local __t
-      __t=$("$HOME/.local/bin/orgavision-clone-target" "$@" 2>/dev/null) || true
-      if [ -n "$__t" ]; then
-        command git "$@" "$__t"
-        return
-      fi
-    fi
-    command git "$@"
-  }
-fi
 # <<< orgavision.dev (managed) <<<
 EOF
 

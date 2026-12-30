@@ -18,7 +18,7 @@ OLD is the old folder, REAL its resolved path, ONEDRIVE the folder that holds RE
 | fish plugins | `REAL/fisher-plugins/`, `REAL/user-setup/fisherplugins`, `~/.config/fish/fish_plugins` | PERSONAL: the plugin files under `home/dot_config/fish/`, or `home/dot_config/fish/fish_plugins` plus a `run_onchange_after_fisher.sh.tmpl` that runs `fisher update` | drop |
 | `bin/` scripts | `ls -la REAL/bin` | PERSONAL `home/dot_local/bin/executable_<name>` | drop |
 | `user-setup/Brewfile` | `cat REAL/user-setup/Brewfile` | `Brewfile.personal` in PERSONAL, without the entries of the company Brewfile and the company Devbox list | CLI tools that Devbox has go to `personal-packages.json` |
-| user hook `REAL/.orgavision.dev` (a file) | `cat REAL/.orgavision.dev` | per line: `project.sh '<path>'` becomes `git clone git@gitlab.com:orgavision/<path>.git` in the final report only when no team repos file (`teams/<dir>/repos`) lists the path (Step 8 point 1). Other lines go to PERSONAL `home/run_onchange_after_<name>.sh.tmpl`. | drop |
+| user hook `REAL/.orgavision.dev` (a file) | `cat REAL/.orgavision.dev` | per line: `project.sh '<path>'` becomes `project.sh <path>` in the final report only when no team repos file (`teams/<dir>/repos`) lists the path (Step 8 point 1). Other lines go to PERSONAL `home/run_onchange_after_<name>.sh.tmpl`. | drop |
 | `vpn/*.ovpn` | `ls -la REAL/vpn`. Never read the files. | 1Password document in vault `Employee` (Step 3) | drop |
 | dev-stack files | `REAL/dev-stack/compose*.yaml` | PERSONAL, for example `home/dot_config/dev-stack/`. Aliases that use the old path change with it. | drop, when the dev-stack repo's `devbox.json` covers them |
 | `dev-stack/local.env` | `ls -la` only, it holds tokens | 1Password document in vault `Employee` (Step 3) | drop, the dev-stack repo fills it from 1Password |
@@ -58,12 +58,11 @@ A global `core.hooksPath` makes git ignore `.git/hooks/` in every repo. Hooks th
 3. `~/.ssh/known_hosts_company`: new. `~/.ssh/known_hosts` stays the user's.
 4. `~/.zshenv`: replaced. Own lines go to `~/.zshrc`.
 5. `~/.config/fish/conf.d/00-ariadne-path.fish`: new. Replaces the old `fish_add_path -U` entries.
-6. `~/.config/fish/conf.d/10-orgavision-git.fish`: new. The `git clone` shim.
-7. `~/.config/1Password/ssh/agent.toml`: replaced. Offers keys from vault `Employee`.
-8. `~/.config/homebrew/Brewfile`: replaced. The company Mac apps.
-9. `~/.local/bin/chezmoi-personal`: new.
-10. `~/.local/bin/chezmoi-setup`: new.
-11. `~/.local/bin/orgavision-clone-target`: new.
-12. `~/.local/share/devbox/global/default/devbox.json`: merged. The company packages are added, the user's packages stay.
+6. `~/.config/1Password/ssh/agent.toml`: replaced. Offers keys from vault `Employee`.
+7. `~/.config/homebrew/Brewfile`: replaced. The company Mac apps.
+8. `~/.local/bin/chezmoi-personal`: new.
+9. `~/.local/bin/chezmoi-setup`: new.
+10. `~/.local/bin/project.sh`: new. Replaces the old `stuff/project.sh`.
+11. `~/.local/share/devbox/global/default/devbox.json`: merged. The company packages are added, the user's packages stay.
 
 `~/.bashrc` is not a managed file. A run script appends a marked PATH block to it.

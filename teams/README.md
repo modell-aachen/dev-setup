@@ -67,9 +67,11 @@ ties by id, and a cycle keeps id order.
 2. Includes `teams/<dir>/plugin.json` in the global `devbox.json`.
 3. Runs `brew bundle` on macOS for `teams/<dir>/Brewfile` when its hash changed.
 4. Clones the repos in `teams/<dir>/repos` when the file changed. A target
-   that already exists is skipped. A failed clone fails the team and the next
-   apply retries it. For a GitHub https URL the error says to run
-   `gh auth login`.
+   that already exists is skipped. A line without a target runs
+   `~/.local/bin/project.sh <path>`, which clones to `~/dev/<path>/source` and
+   writes `.idea/.name` (skipped when `.idea` or `.idea/.name` in the clone
+   is a symlink). A failed clone fails the team and the next apply
+   retries it. For a GitHub https URL the error says to run `gh auth login`.
 5. Prints a `Teams:` line when the list changed. A failed team prints an
    ERROR naming it and the apply exits 1.
 
@@ -85,8 +87,13 @@ https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib
 
 1. `url`: `git@<host>:<path>` or `https://github.com/<path>`.
 2. `target`: optional, must start with `~/` and contain no `..` segment.
-3. Lines starting with `#` and blank lines are ignored.
-4. A URL may appear once per file. CI fails on a bad URL, a bad target,
+3. A line without a target needs a `git@gitlab.com:orgavision/<path>` URL
+   (`.git` optional) and no segment of `<path>` may start with `.`. The clone
+   step runs `project.sh <path>` for it, which clones to `~/dev/<path>/source`.
+4. Lines starting with `#` and blank lines are ignored.
+5. A URL may appear once per file. CI fails on a bad URL, a bad target,
+   a line without a target whose URL is not under `git@gitlab.com:orgavision/`
+   or has a path segment starting with `.`,
    a third field and a duplicate URL, and names the line number.
 
 ## Drop-ins
