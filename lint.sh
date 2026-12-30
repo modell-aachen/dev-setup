@@ -203,6 +203,7 @@ for target in .gitconfig .ssh/config .ssh/known_hosts_company \
               .local/bin/orgavision-clone-target \
               .local/bin/chezmoi-personal \
               .local/bin/chezmoi-setup \
+              .local/bin/project.sh \
               .config/homebrew/Brewfile \
               .config/1Password/ssh/agent.toml \
               .local/share/devbox/global/default/devbox.json ; do
@@ -515,6 +516,52 @@ if command -v fish >/dev/null; then
 fi
 sh -n home/dot_local/bin/executable_orgavision-clone-target && echo "sh -n (clone-target) OK"
 if command -v shellcheck >/dev/null; then shellcheck -S warning home/dot_local/bin/executable_orgavision-clone-target; fi
+bash -n home/dot_local/bin/executable_project.sh && echo "bash -n (project.sh) OK"
+if command -v shellcheck >/dev/null; then shellcheck -S warning home/dot_local/bin/executable_project.sh; fi
+
+echo "== project.sh =="
+PJ="$PWD/home/dot_local/bin/executable_project.sh"
+PJT="$(mktemp -d "$TRB/pj.XXXXXX")"
+pjfail() { echo "FAIL project.sh: $*" >&2; exit 1; }
+# Stub git: logs its args, prints $PJ_BRANCH for rev-parse, fails on "fail", a clone creates <target>/.git.
+mkdir -p "$PJT/bin"
+cat > "$PJT/bin/git" <<'EOF'
+#!/bin/sh
+echo "git $*" >> "$PJ_LOG"
+case "$*" in
+  *rev-parse*) echo "$PJ_BRANCH" ;;
+  *fail*) exit 1 ;;
+  clone*) for a; do last="$a"; done; mkdir -p "$last/.git" ;;
+esac
+EOF
+chmod +x "$PJT/bin/git"
+# pj HOME ARGS...: exit code on stdout, git calls in $PJT/log, stderr in $PJT/err
+pj() { local h="$1"; shift; : > "$PJT/log"; rc=0; HOME="$h" PATH="$PJT/bin:$PATH" PJ_LOG="$PJT/log" PJ_BRANCH="${PJ_BRANCH:-main}" bash "$PJ" "$@" >/dev/null 2>"$PJT/err" || rc=$?; echo "$rc"; }
+# P1 usage errors: no argument, an absolute path, a .. segment
+for a in none /abs a/../b; do
+  if [ "$a" = none ]; then rc1="$(pj "$PJT/h1")"; else rc1="$(pj "$PJT/h1" "$a")"; fi
+  [ "$rc1" = 1 ] && grep -q '^Usage: project.sh <path>' "$PJT/err" && [ ! -s "$PJT/log" ] || pjfail "P1 usage for $a: $(cat "$PJT/err")"
+done
+# P2 fresh clone to ~/dev/<path>/source (HOME with a space), .idea/.name holds the last segment
+H2="$PJT/h 2"; D2="$H2/dev/core/backend-team/backend/source"
+[ "$(pj "$H2" core/backend-team/backend)" = 0 ] || pjfail "P2 exit: $(cat "$PJT/err")"
+[ "$(cat "$PJT/log")" = "git clone git@gitlab.com:orgavision/core/backend-team/backend $D2" ] || pjfail "P2 calls: $(cat "$PJT/log")"
+[ "$(cat "$D2/.idea/.name")" = backend ] || pjfail "P2 .idea/.name: $(cat "$D2/.idea/.name")"
+# P3 existing clone on main: pull, no clone
+[ "$(pj "$H2" core/backend-team/backend)" = 0 ] && grep -qxF "git -C $D2 pull" "$PJT/log" && ! grep -q 'clone' "$PJT/log" || pjfail "P3 pull on main: $(cat "$PJT/log")"
+[ "$(PJ_BRANCH=master pj "$H2" core/backend-team/backend)" = 0 ] && grep -qxF "git -C $D2 pull" "$PJT/log" || pjfail "P3 pull on master: $(cat "$PJT/log")"
+# P4 another branch: no pull
+[ "$(PJ_BRANCH=feature/x pj "$H2" core/backend-team/backend)" = 0 ] && ! grep -q 'pull\|clone' "$PJT/log" || pjfail "P4 no pull on a branch: $(cat "$PJT/log")"
+# P5 a folder without .git is moved aside to source-XXXXX, then cloned
+mkdir -p "$PJT/h5/dev/x/source" && echo keep > "$PJT/h5/dev/x/source/f"
+[ "$(pj "$PJT/h5" x)" = 0 ] && grep -qxF "git clone git@gitlab.com:orgavision/x $PJT/h5/dev/x/source" "$PJT/log" || pjfail "P5 clone: $(cat "$PJT/log")"
+MV5=("$PJT"/h5/dev/x/source-?????)
+[ "${#MV5[@]}" = 1 ] && [ "$(cat "${MV5[0]}/f" 2>/dev/null)" = keep ] || pjfail "P5 moved folder: $(ls "$PJT/h5/dev/x")"
+# P6 a failing clone or pull exits non-zero
+[ "$(pj "$PJT/h6" x/fail)" != 0 ] || pjfail "P6 failing clone exits 0"
+mkdir -p "$PJT/h6/dev/x/fail/source/.git"
+[ "$(pj "$PJT/h6" x/fail)" != 0 ] && grep -q ' pull$' "$PJT/log" || pjfail "P6 failing pull exits 0: $(cat "$PJT/log")"
+echo "project.sh OK"
 
 echo "== chezmoi-personal =="
 CP="$PWD/home/dot_local/bin/executable_chezmoi-personal"
@@ -773,13 +820,15 @@ grep -qxF 'export PATH="$HOME/.local/bin:$HOME/.local/share/devbox/global/defaul
 # clone step: stub git logs its args and GIT_TERMINAL_PROMPT, creates the target, fails on "fail" URLs
 printf '#!/bin/sh\nfor a; do last="$a"; done\necho "git $* GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT" >> "$RT_LOG"\ncase "$*" in *fail*) exit 1;; esac\nmkdir -p "$last"\n' > "$RT/mac/git"
 cp "$RT/mac/git" "$RT/linux/git"; chmod +x "$RT/mac/git" "$RT/linux/git"
-# rthome NAME: test HOME with the clone-target helper
-rthome() { mkdir -p "$RT/$1/.local/bin"; install -m 755 home/dot_local/bin/executable_orgavision-clone-target "$RT/$1/.local/bin/orgavision-clone-target"; }
+# rthome NAME: test HOME with project.sh
+rthome() { mkdir -p "$RT/$1/.local/bin"; install -m 755 home/dot_local/bin/executable_project.sh "$RT/$1/.local/bin/project.sh"; }
 printf '%s\n' '# comment' '' 'git@gitlab.com:orgavision/x/a.git' 'https://github.com/modell-aachen/Q.git ~/q/Q' > "$TR/teams/grp/beta/repos"
 rthome hc1
 [ "$(rtrun r1 mac "$RT/hc1")" = 0 ] || rtfail "C1 exit: $(cat "$RT/err")"
-grep -qxF "git clone -- git@gitlab.com:orgavision/x/a.git $RT/hc1/dev/x/a/source GIT_TERMINAL_PROMPT=0" "$RT_LOG" \
+# C1 a line without a target goes through project.sh, a line with a target through git clone
+grep -qxF "git clone git@gitlab.com:orgavision/x/a $RT/hc1/dev/x/a/source GIT_TERMINAL_PROMPT=0" "$RT_LOG" \
   && grep -qxF "git clone -- https://github.com/modell-aachen/Q.git $RT/hc1/q/Q GIT_TERMINAL_PROMPT=0" "$RT_LOG" || rtfail "C1 clone calls: $(cat "$RT_LOG")"
+[ "$(cat "$RT/hc1/dev/x/a/source/.idea/.name" 2>/dev/null)" = a ] || rtfail "C1 project.sh did not write .idea/.name"
 # C2 rerun: hash stored, a repo the user deleted stays deleted
 [ -s "$RT/hc1/$RS/team-beta-repos.sha256" ] || rtfail "C1 repos hash missing"
 rm -rf "$RT/hc1/q/Q"
@@ -794,15 +843,15 @@ printf '%s\n' 'git@gitlab.com:orgavision/x/a.git' 'git@gitlab.com:orgavision/x/f
 has -x 'ERROR: teams failed: beta. Fix them, then run chezmoi apply again.' < "$RT/err" && grep -q 'beta.*git@gitlab.com:orgavision/x/fail-b.git' "$RT/err" || rtfail "C4 stderr: $(cat "$RT/err")"
 [ ! -e "$RT/hc4/$RS/team-beta-repos.sha256" ] || rtfail "C4 hash stored"
 printf '%s\n' 'git@gitlab.com:orgavision/x/a.git' 'git@gitlab.com:orgavision/x/b.git' > "$TR/teams/grp/beta/repos"
-[ "$(rtrun r1 linux "$RT/hc4")" = 0 ] && [ "$(grep -c '^git' "$RT_LOG")" = 1 ] && grep -q "x/b.git $RT/hc4/dev/x/b/source" "$RT_LOG" || rtfail "C4 retry: $(cat "$RT_LOG")"
+[ "$(rtrun r1 linux "$RT/hc4")" = 0 ] && [ "$(grep -c '^git' "$RT_LOG")" = 1 ] && grep -q "orgavision/x/b $RT/hc4/dev/x/b/source" "$RT_LOG" || rtfail "C4 retry: $(cat "$RT_LOG")"
 # C5 failing https URL hints at gh auth login
 rthome hc5
 echo 'https://github.com/modell-aachen/fail.git ~/f' > "$TR/teams/grp/beta/repos"
 [ "$(rtrun r1 mac "$RT/hc5")" = 1 ] && grep -q 'gh auth login' "$RT/err" || rtfail "C5 gh hint: $(cat "$RT/err")"
-# C6 no default target: the line and the team fail
+# C6 no target and not a git@gitlab.com:orgavision/ URL: the line and the team fail
 rthome hc6
-echo 'git@gitlab.com:' > "$TR/teams/grp/beta/repos"
-[ "$(rtrun r1 mac "$RT/hc6")" = 1 ] && grep -qxF 'beta: no target for git@gitlab.com:' "$RT/err" && ! grep -q '^git' "$RT_LOG" || rtfail "C6 no target: $(cat "$RT/err")"
+echo 'git@gitlab.com:other/x.git' > "$TR/teams/grp/beta/repos"
+[ "$(rtrun r1 mac "$RT/hc6")" = 1 ] && grep -qxF 'beta: no target for git@gitlab.com:other/x.git' "$RT/err" && ! grep -q '^git' "$RT_LOG" || rtfail "C6 no target: $(cat "$RT/err")"
 rm "$TR/teams/grp/beta/repos"
 echo "run_after_teams OK"
 
@@ -1307,6 +1356,7 @@ kt 'alpha: repos line 1: target must start with ~/' 'echo "git@gitlab.com:orgavi
 kt 'alpha: repos line 1: target must start with ~/' 'echo "git@gitlab.com:orgavision/a.git ~/a/../b" > teams/grp/alpha/repos'
 kt 'alpha: repos line 2: duplicate URL git@gitlab.com:orgavision/a.git' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@gitlab.com:orgavision/a.git > teams/grp/alpha/repos'
 kt 'alpha: repos line 1: too many fields' 'echo "git@gitlab.com:orgavision/a.git ~/a b" > teams/grp/alpha/repos'
+kt 'alpha: repos line 2: a line without a target needs a git@gitlab.com:orgavision/ URL' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@github.com:modell-aachen/x.git > teams/grp/alpha/repos'
 kt_ok 'printf "%s\n" "# comment" "" git@gitlab.com:orgavision/a.git "https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib" > teams/grp/alpha/repos'
 kt 'devbox: plugin.json needs name and packages' 'rm devbox/plugin.json'
 # F4 mapping types: a scalar requires fails CI instead of passing silently
@@ -1387,6 +1437,8 @@ for s in 'devbox/plugin.json' 'home/dot_config/homebrew/Brewfile' './lint.sh' 's
   grep -qF "$s" docs/contributing.md || docfail "contributing.md lacks $s"
 done
 grep -qF 'orgavision-clone-target' docs/migration.md && grep -qF '~/.zshenv' docs/migration.md || docfail "migration.md lacks shim or PATH details"
+grep -qF '`project.sh <path>`' docs/migration.md && grep -qF '~/.local/bin/project.sh' docs/migration.md || docfail "migration.md lacks project.sh"
+! grep -qF 'pulling an already-cloned repo' docs/migration.md || docfail "migration.md still says project.sh does not pull"
 awk '/^```/{n++; next} n==1' docs/customizing.md | has '^chezmoi personal init ' || docfail "customizing.md must start with chezmoi personal init"
 ! grep -nE 'home/\.chezmoidata|lint\.sh|snap |run_onchange_install-tools|dot_config/homebrew/Brewfile|orgavision-clone-target' docs/customizing.md || docfail "customizing.md has company-repo content"
 for s in '## Create your personal repo' '## Layout' '## Use cases' '## Apply your changes' 'sequenceDiagram' 'chezmoistate-personal.boltdb' 'personal-tools.sha256' 'git remote set-url'; do
@@ -1398,6 +1450,7 @@ for s in 'teams/teams.yaml' 'requires' 'chezmoi setup teams' 'check-teams.sh' '~
   grep -qF -- "$s" teams/README.md || docfail "M2: teams/README.md lacks $s"
 done
 grep -qE 'silent|no output' teams/README.md || docfail "M2: teams/README.md lacks silent or no output"
+grep -qF 'project.sh <path>' teams/README.md || docfail "M2: teams/README.md lacks the project.sh rule for lines without a target"
 grep -qiE 'removes only .*Devbox packages' teams/README.md || docfail "M2: teams/README.md lacks the deselection rule"
 grep -qF "sh emulation" teams/README.md && ! grep -qF "without sh emulation" teams/README.md || docfail "M2: teams/README.md must say the zsh loader sources snippets in sh emulation"
 grep -qF 'chezmoi setup teams' README.md || docfail "M3: README.md lacks chezmoi setup teams"

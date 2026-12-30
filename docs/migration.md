@@ -268,9 +268,26 @@ Once the new setup works, remove the old wiring so nothing runs the dead scripts
 
 #### Cloning projects the new way
 
-The old `project.sh` cloned repos into `~/dev/<path>/source`. That layout
-lives on as an interactive `git` function (bash, zsh, fish) that rewrites the
-destination of `git clone` when you pass none:
+`project.sh <path>` replaces
+`~/dev/dev/orgavision.dev/source/stuff/project.sh <path>`. The setup installs it
+as `~/.local/bin/project.sh` (source: `home/dot_local/bin/executable_project.sh`),
+so it is on `PATH`:
+
+```bash
+project.sh issue-management/backend
+```
+
+1. No clone at `~/dev/<path>/source` yet: it runs
+   `git clone git@gitlab.com:orgavision/<path> ~/dev/<path>/source`. A folder
+   there without `.git` is moved aside to `source-<random>` first.
+2. A clone exists: it runs `git pull` when the clone is on `main` or `master`.
+3. It writes the last path segment (`backend`) to `.idea/.name`, so IntelliJ
+   shows that name and not `source`.
+
+The team repos files use it for every line without a target.
+
+An interactive `git` function (bash, zsh, fish) also rewrites the destination
+of `git clone` when you pass none:
 
 | You type | It runs |
 |---|---|
@@ -289,9 +306,8 @@ functions (in `~/.zshenv`, the `~/.bashrc` block, and
 `home/dot_config/fish/conf.d/10-orgavision-git.fish`) call it. To bypass the
 shim, use `command git clone …` or pass your own destination.
 
-Not carried over from `project.sh`: pulling an already-cloned repo, writing
-`.idea/.name`, and running a repo's `.orgavision.dev` script (for the latter, see
-[Part 2](#part-2-convert-a-projects-orgavisiondev-script-to-devbox)).
+Not carried over from the old `project.sh`: running a repo's `.orgavision.dev`
+script (see [Part 2](#part-2-convert-a-projects-orgavisiondev-script-to-devbox)).
 
 ---
 

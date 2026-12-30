@@ -64,6 +64,7 @@ A global `core.hooksPath` makes git ignore `.git/hooks/` in every repo. Hooks th
 9. `~/.local/bin/chezmoi-personal`: new.
 10. `~/.local/bin/chezmoi-setup`: new.
 11. `~/.local/bin/orgavision-clone-target`: new.
-12. `~/.local/share/devbox/global/default/devbox.json`: merged. The company packages are added, the user's packages stay.
+12. `~/.local/bin/project.sh`: new. Replaces the old `stuff/project.sh`.
+13. `~/.local/share/devbox/global/default/devbox.json`: merged. The company packages are added, the user's packages stay.
 
 `~/.bashrc` is not a managed file. A run script appends a marked PATH block to it.

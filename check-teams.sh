@@ -95,6 +95,7 @@ repos_check() {
     if [ "${#f[@]}" -gt 2 ]; then fail "$id: repos line $n: too many fields"; continue; fi
     if ! [[ "$u" =~ ^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+$ || "$u" =~ ^https://github\.com/[A-Za-z0-9._/-]+$ ]]; then fail "$id: repos line $n: bad URL $u"; continue; fi
     if [ -n "$t" ] && { ! [[ "$t" =~ ^[~]/ ]] || [[ "/$t/" == */../* ]]; }; then fail "$id: repos line $n: target must start with ~/"; continue; fi
+    if [ -z "$t" ] && [[ "$u" != git@gitlab.com:orgavision/?* ]]; then fail "$id: repos line $n: a line without a target needs a git@gitlab.com:orgavision/ URL"; continue; fi
     case "$seen" in *"|$u|"*) fail "$id: repos line $n: duplicate URL $u";; esac
     seen="$seen|$u|"
   done < "$file"

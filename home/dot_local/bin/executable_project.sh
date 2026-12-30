@@ -1,0 +1,35 @@
+#!/bin/bash
+# Managed by the orgavision.dev company repo. Clones a repo of the GitLab group
+# orgavision to ~/dev/<path>/source, or pulls it when it is on main or master,
+# like stuff/project.sh of the old setup. The repo's .orgavision.dev script is
+# not run: repos keep their setup in their own devbox.json.
+# Usage: project.sh <path>, for example project.sh core/backend-team/backend
+set -euo pipefail
+
+usage() { echo "Usage: project.sh <path>, for example project.sh core/backend-team/backend" >&2; exit 1; }
+
+[ "$#" -eq 1 ] || usage
+path="${1%/}"
+case "/$path/" in //* | */../*) usage ;; esac
+
+REPO_DIR="$HOME/dev/$path/source"
+URL="git@gitlab.com:orgavision/$path"
+
+if [ -d "$REPO_DIR" ] && [ ! -e "$REPO_DIR/.git" ]; then
+  # Not a clone: move it out of the way.
+  mv "$REPO_DIR" "$REPO_DIR-$(mktemp -u XXXXX)"
+fi
+if [ ! -e "$REPO_DIR/.git" ]; then
+  echo "Cloning $URL to $REPO_DIR"
+  # Only the parent: a failed clone must not leave an empty target that the teams clone step skips.
+  mkdir -p "$(dirname "$REPO_DIR")"
+  git clone "$URL" "$REPO_DIR"
+else
+  case "$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD)" in
+    main | master) echo "Pulling $REPO_DIR"; git -C "$REPO_DIR" pull ;;
+  esac
+fi
+
+# IDEs show the last path segment as the project name, not "source".
+mkdir -p "$REPO_DIR/.idea"
+printf '%s\n' "${path##*/}" > "$REPO_DIR/.idea/.name"
