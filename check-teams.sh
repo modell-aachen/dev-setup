@@ -98,6 +98,7 @@ repos_check() {
     if [ -z "$t" ] && [[ "$u" != git@gitlab.com:orgavision/?* ]]; then fail "$id: repos line $n: a line without a target needs a git@gitlab.com:orgavision/ URL"; continue; fi
     # project.sh refuses such a path; ~/dev/<path>/source must stay a plain folder.
     p="${u#git@gitlab.com:orgavision/}"; p="${p%.git}"
+    if [ -z "$t" ] && [[ "/$p/" == *//* ]]; then fail "$id: repos line $n: the path after git@gitlab.com:orgavision/ is empty or has an empty segment"; continue; fi
     if [ -z "$t" ] && [[ "/$p/" == */.* ]]; then fail "$id: repos line $n: a path segment starts with a dot"; continue; fi
     case "$seen" in *"|$u|"*) fail "$id: repos line $n: duplicate URL $u";; esac
     seen="$seen|$u|"

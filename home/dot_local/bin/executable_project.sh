@@ -26,7 +26,9 @@ if [ ! -e "$REPO_DIR/.git" ]; then
   mkdir -p "$(dirname "$REPO_DIR")"
   git clone "$URL" "$REPO_DIR"
 else
-  case "$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD)" in
+  # A variable first: errexit ignores a failing command substitution inside a case word.
+  branch="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD)" || { echo "project.sh: cannot read the branch of $REPO_DIR" >&2; exit 1; }
+  case "$branch" in
     main | master) echo "Pulling $REPO_DIR"; git -C "$REPO_DIR" pull ;;
   esac
 fi

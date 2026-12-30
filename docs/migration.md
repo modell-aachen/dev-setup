@@ -282,7 +282,8 @@ project.sh issue-management/backend
    there without `.git` is moved aside to `source-<random>` first.
 2. A clone exists: it runs `git pull` when the clone is on `main` or `master`.
 3. It writes the last path segment (`backend`) to `.idea/.name`, so IntelliJ
-   shows that name and not `source`.
+   shows that name and not `source`. It skips the write when `.idea` or
+   `.idea/.name` in the clone is a symlink.
 
 The team repos files use it for every line without a target.
 

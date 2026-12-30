@@ -528,8 +528,9 @@ mkdir -p "$PJT/bin"
 cat > "$PJT/bin/git" <<'EOF'
 #!/bin/sh
 echo "git $*" >> "$PJ_LOG"
+{ for a; do printf '[%s]' "$a"; done; echo; } >> "$PJ_LOG.args"
 case "$*" in
-  *rev-parse*) echo "$PJ_BRANCH" ;;
+  *rev-parse*) [ "$PJ_BRANCH" != unborn ] || exit 1; echo "$PJ_BRANCH" ;;
   *fail*) exit 1 ;;
   clone*) for a; do last="$a"; done; mkdir -p "$last/.git"
     case "$PJ_IDEA" in
@@ -540,7 +541,7 @@ esac
 EOF
 chmod +x "$PJT/bin/git"
 # pj HOME ARGS...: exit code on stdout, git calls in $PJT/log, stderr in $PJT/err
-pj() { local h="$1"; shift; : > "$PJT/log"; rc=0; HOME="$h" PATH="$PJT/bin:$PATH" PJ_LOG="$PJT/log" PJ_BRANCH="${PJ_BRANCH:-main}" PJ_IDEA="${PJ_IDEA:-}" PJ_OUT="${PJ_OUT:-}" bash "$PJ" "$@" >/dev/null 2>"$PJT/err" || rc=$?; echo "$rc"; }
+pj() { local h="$1"; shift; : > "$PJT/log"; : > "$PJT/log.args"; rc=0; HOME="$h" PATH="$PJT/bin:$PATH" PJ_LOG="$PJT/log" PJ_BRANCH="${PJ_BRANCH:-main}" PJ_IDEA="${PJ_IDEA:-}" PJ_OUT="${PJ_OUT:-}" bash "$PJ" "$@" >/dev/null 2>"$PJT/err" || rc=$?; echo "$rc"; }
 # P1 usage errors: no argument, an absolute path, a segment starting with a dot
 for a in none /abs a/../b a/.hidden .git; do
   if [ "$a" = none ]; then rc1="$(pj "$PJT/h1")"; else rc1="$(pj "$PJT/h1" "$a")"; fi
@@ -550,6 +551,8 @@ done
 H2="$PJT/h 2"; D2="$H2/dev/core/backend-team/backend/source"
 [ "$(pj "$H2" core/backend-team/backend)" = 0 ] || pjfail "P2 exit: $(cat "$PJT/err")"
 [ "$(cat "$PJT/log")" = "git clone git@gitlab.com:orgavision/core/backend-team/backend $D2" ] || pjfail "P2 calls: $(cat "$PJT/log")"
+# One argument per bracket: an unquoted clone target splits at the space in HOME.
+[ "$(cat "$PJT/log.args")" = "[clone][git@gitlab.com:orgavision/core/backend-team/backend][$D2]" ] || pjfail "P2 clone arguments: $(cat "$PJT/log.args")"
 [ "$(cat "$D2/.idea/.name")" = backend ] || pjfail "P2 .idea/.name: $(cat "$D2/.idea/.name")"
 # P3 existing clone on main: pull, no clone
 [ "$(pj "$H2" core/backend-team/backend)" = 0 ] && grep -qxF "git -C $D2 pull" "$PJT/log" && ! grep -q 'clone' "$PJT/log" || pjfail "P3 pull on main: $(cat "$PJT/log")"
@@ -573,6 +576,10 @@ mkdir -p "$PJT/out7"
 mkdir -p "$PJT/out8" && echo keep > "$PJT/out8/victim"
 [ "$(PJ_IDEA=name PJ_OUT="$PJT/out8" pj "$PJT/h8" x)" = 0 ] && [ "$(cat "$PJT/out8/victim")" = keep ] && grep -q 'symlink' "$PJT/err" \
   || pjfail "P8 .idea/.name symlink: $(cat "$PJT/out8/victim") $(cat "$PJT/err")"
+# P9 rev-parse fails (unborn HEAD): non-zero, the repo is named, .idea/.name not written
+mkdir -p "$PJT/h9/dev/x/source/.git"
+[ "$(PJ_BRANCH=unborn pj "$PJT/h9" x)" != 0 ] && grep -qF "$PJT/h9/dev/x/source" "$PJT/err" && [ ! -e "$PJT/h9/dev/x/source/.idea" ] \
+  || pjfail "P9 rev-parse failure: $(cat "$PJT/err")"
 echo "project.sh OK"
 
 echo "== chezmoi-personal =="
@@ -1370,6 +1377,8 @@ kt 'alpha: repos line 2: duplicate URL git@gitlab.com:orgavision/a.git' 'printf 
 kt 'alpha: repos line 1: too many fields' 'echo "git@gitlab.com:orgavision/a.git ~/a b" > teams/grp/alpha/repos'
 kt 'alpha: repos line 2: a line without a target needs a git@gitlab.com:orgavision/ URL' 'printf "%s\n" git@gitlab.com:orgavision/a.git git@github.com:modell-aachen/x.git > teams/grp/alpha/repos'
 kt 'alpha: repos line 1: a path segment starts with a dot' 'echo git@gitlab.com:orgavision/x/.hidden.git > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: the path after git@gitlab.com:orgavision/ is empty or has an empty segment' 'echo git@gitlab.com:orgavision/.git > teams/grp/alpha/repos'
+kt 'alpha: repos line 1: the path after git@gitlab.com:orgavision/ is empty or has an empty segment' 'echo git@gitlab.com:orgavision//x > teams/grp/alpha/repos'
 kt_ok 'printf "%s\n" "# comment" "" git@gitlab.com:orgavision/a.git "https://github.com/modell-aachen/QwikiContrib.git ~/qwiki-repos/QwikiContrib" > teams/grp/alpha/repos'
 kt 'devbox: plugin.json needs name and packages' 'rm devbox/plugin.json'
 # F4 mapping types: a scalar requires fails CI instead of passing silently

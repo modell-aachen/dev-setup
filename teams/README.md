@@ -69,7 +69,8 @@ ties by id, and a cycle keeps id order.
 4. Clones the repos in `teams/<dir>/repos` when the file changed. A target
    that already exists is skipped. A line without a target runs
    `~/.local/bin/project.sh <path>`, which clones to `~/dev/<path>/source` and
-   writes `.idea/.name`. A failed clone fails the team and the next apply
+   writes `.idea/.name` (skipped when `.idea` or `.idea/.name` in the clone
+   is a symlink). A failed clone fails the team and the next apply
    retries it. For a GitHub https URL the error says to run `gh auth login`.
 5. Prints a `Teams:` line when the list changed. A failed team prints an
    ERROR naming it and the apply exits 1.
